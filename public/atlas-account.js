@@ -178,7 +178,7 @@
     }
     function general() {
         title('General', 'Choose how your conversations work. Changes are saved to your account.');
-        preference('Default research depth', 'The starting choice for each new chat.', 'defaultDepth', [['quick', 'Quick'], ['detailed', 'Detailed']]);
+        preference('Default research depth', 'Used until you choose Quick or Detailed beside the message. Your selection then stays selected on this device.', 'defaultDepth', [['quick', 'Quick'], ['detailed', 'Detailed']]);
         preference('Enter to send', 'Press Shift + Enter for a new line when enabled.', 'enterToSend');
         preference('Follow new replies', 'Automatically scroll as a reply finishes.', 'autoScroll');
     }
@@ -425,10 +425,73 @@
     }
     function dataControls() {
         title('Data controls', 'Manage your saved conversations and download a copy of your account data.');
+        memoryControls();
         preference('Confirm before deleting a chat', 'Ask for confirmation before deleting the currently open chat.', 'confirmBeforeDelete');
         row('Export account data', 'Download your profile, preferences, and active and archived conversations.', exportButton());
         content.append(deleteChats());
         const terms = el('a', 'Terms and Conditions'); terms.href = '/atlas/terms'; terms.target = '_blank'; terms.rel = 'noopener noreferrer'; content.append(terms);
+    }
+    async function memoryControls() {
+        const panel = el('section', null, 'memory-controls settings-card');
+        panel.append(el('h4', 'Approved memories'), el('p', 'Choose what Atlas remembers between saved conversations. Each new memory needs your approval. Temporary chats do not use or create memories.', 'account-section-description'));
+        const body = el('div', 'Loading memories…'); panel.append(body); content.append(panel);
+        try {
+            const result = await request('/account/memories', undefined, 'GET');
+            if (!panel.isConnected) return;
+            body.replaceChildren();
+            const enable = el('input', null, 'settings-toggle'); enable.type = 'checkbox'; enable.checked = result.enabled === true; enable.setAttribute('aria-label', 'Enable approved memory');
+            const line = el('label', null, 'settings-row'), copy = el('span', null, 'settings-row-copy');
+            copy.append(el('strong', 'Use approved memories'), el('small', 'Starts off. Disabling memory keeps saved memories available for you to edit or delete.'));
+            line.append(copy, enable); body.append(line);
+            enable.addEventListener('change', async () => {
+                const wanted = enable.checked;
+                const saved = await work(enable, async () => {
+                    await request('/account/memories', { enabled: wanted }, 'PATCH');
+                    renderSection('data'); showStatus(wanted ? 'Approved memory enabled.' : 'Memory disabled.'); return true;
+                });
+                if (!saved && enable.isConnected) enable.checked = !wanted;
+            });
+            const memories = result.memories || [];
+            body.append(el('p', memories.length + ' of 50 memories saved', 'account-section-description'));
+            if (!memories.length) body.append(el('p', 'No memories saved yet.', 'account-section-description'));
+            for (const memory of memories) {
+                const row = el('div', null, 'memory-item');
+                const text = el('p', memory.text), actions = el('div', null, 'settings-actions');
+                const edit = button('Edit', () => {
+                    actions.replaceChildren(); text.hidden = true;
+                    const editor = el('form', null, 'settings-form'); editor.setAttribute('aria-label', 'Edit approved memory');
+                    const input = field(editor, 'Memory', 'text', 'text', { required: true, maxLength: 400, value: memory.text });
+                    submit(editor, 'Save approved memory');
+                    editor.append(button('Cancel', () => renderSection('data')));
+                    editor.addEventListener('submit', event => { event.preventDefault(); if (!editor.reportValidity()) return;
+                        work(editor, async () => { await request('/account/memories/' + memory.id, { text: input.value.trim(), approved: true }, 'PATCH'); renderSection('data'); showStatus('Memory updated.'); });
+                    }); row.append(editor); input.focus();
+                }, 'settings-button', 'sliders');
+                const remove = button('Delete', () => work(remove, async () => {
+                    await request('/account/memories/' + memory.id, undefined, 'DELETE'); renderSection('data'); showStatus('Memory deleted.');
+                }), 'settings-button danger', 'trash');
+                actions.append(edit, remove); row.append(text, actions); body.append(row);
+            }
+            if (result.enabled) {
+                const add = el('form', null, 'settings-form memory-add'); add.setAttribute('aria-label', 'Approve a new memory');
+                const input = field(add, 'Add a memory you approve', 'text', 'text', { required: true, maxLength: 400, placeholder: 'For example: I prefer concise answers.' });
+                add.append(el('p', 'Do not save passwords, API keys, or sensitive personal details.', 'account-section-description'));
+                const save = submit(add, 'Approve and save memory'); save.disabled = memories.length >= 50;
+                add.addEventListener('submit', event => { event.preventDefault(); if (!add.reportValidity()) return;
+                    work(add, async () => { await request('/account/memories', { text: input.value.trim(), approved: true }); renderSection('data'); showStatus('Memory approved and saved.'); });
+                }); body.append(add);
+                const suggestions = (result.suggestions || []).filter(candidate => !memories.some(memory => memory.text === candidate.text));
+                if (suggestions.length) {
+                    body.append(el('h4', 'Suggestions awaiting your approval'));
+                    for (const candidate of suggestions) {
+                        const item = el('div', null, 'memory-item'), approve = button('Approve and save', () => work(approve, async () => {
+                            await request('/account/memories', { text: candidate.text, approved: true }); renderSection('data'); showStatus('Suggested memory approved.');
+                        }), 'settings-button', 'check');
+                        approve.disabled = memories.length >= 50; item.append(el('p', candidate.text), approve); body.append(item);
+                    }
+                }
+            }
+        } catch (error) { if (panel.isConnected && error.name !== 'AbortError') body.textContent = error.message; }
     }
     function help() {
         title('Help with Atlas', 'A few ways to get more from your conversations.');

@@ -7,12 +7,13 @@ const verificationStore = require('./email-verification-store').mongoVerificatio
 const conversationSchema = new mongoose.Schema({
     _id: String, owner: { type: String, required: true }, title: String,
     messages: [mongoose.Schema.Types.Mixed], active: String, activeAt: Date, archived: { type: Boolean, default: false },
-    createdAt: Date, updatedAt: Date
+    createdAt: Date, updatedAt: Date, expiresAt: Date, lastRun: mongoose.Schema.Types.Mixed
 }, { bufferCommands: false });
 conversationSchema.index({ owner: 1, updatedAt: -1 });
 conversationSchema.index({ updatedAt: -1, _id: 1 });
+conversationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 const quotaSchema = new mongoose.Schema({
-    _id: String, used: Number, expires: Date
+    _id: String, used: Number, expires: Date, recipients: mongoose.Schema.Types.Mixed
 }, { bufferCommands: false });
 quotaSchema.index({ expires: 1 }, { expireAfterSeconds: 0 });
 const Conversation = mongoose.models.AtlasConversation || mongoose.model('AtlasConversation', conversationSchema);
@@ -25,6 +26,7 @@ const userSchema = new mongoose.Schema({
     emailVerifiedAt: Date,
     avatarUrl: String,
     preferences: mongoose.Schema.Types.Mixed,
+    memoryEnabled: { type: Boolean, default: false }, memories: { type: [mongoose.Schema.Types.Mixed], default: [] },
     parental: mongoose.Schema.Types.Mixed,
     parentalVersion: { type: Number, default: 0 },
     identities: { type: [new mongoose.Schema({ provider: String, subject: String, key: String }, { _id: false })], default: undefined },
@@ -115,15 +117,16 @@ function createStore(env = process.env) {
             if (mongoose.connection.readyState !== 1) throw new AtlasError(503, 'Atlas history is unavailable. Check the database connection.');
         },
         list(owner, archived = false) {
-            return Conversation.find({ owner, archived: archived ? true : { $ne: true } }).select('title updatedAt archived').sort({ updatedAt: -1 }).limit(60).lean();
+            return Conversation.find({ owner, archived: archived ? true : { $ne: true }, $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: new Date() } }] }).select('title updatedAt archived').sort({ updatedAt: -1 }).limit(60).lean();
         },
         get(owner, id) {
-            return Conversation.findOne({ _id: id, owner }).lean();
+            return Conversation.findOne({ _id: id, owner, $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: new Date() } }] }).lean();
         },
         async create(owner, id) {
             const now = new Date();
+            if (owner.startsWith('guest:') && await Conversation.countDocuments({ owner, 'messages.0': { $exists: false }, $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: now } }] }) >= 5) throw new AtlasError(429, 'Use or delete an empty chat before creating another.');
             return (await Conversation.create({ _id: id, owner, title: 'New chat', messages: [],
-                active: null, createdAt: now, updatedAt: now })).toObject();
+                active: null, createdAt: now, updatedAt: now, ...(owner.startsWith('guest:') ? { expiresAt: new Date(+now + 86400_000) } : {}) })).toObject();
         },
         async lock(owner, id, run) {
             const result = await Conversation.updateOne({
@@ -131,14 +134,48 @@ function createStore(env = process.env) {
             }, { $set: { active: run, activeAt: new Date() } });
             return result.modifiedCount === 1;
         },
-        async finish(owner, id, run, title, messages) {
-            const update = { $set: { active: null, activeAt: null } };
-            if (messages.length) {
+        async beginRun(owner, id, run, title, message) {
+            return (await Conversation.updateOne({ _id: id, owner, active: run, 'messages.id': { $ne: message.id } }, {
+                $set: { title, updatedAt: new Date(), lastRun: { id: run, state: 'running', messageId: message.id, startedAt: new Date().toISOString() } },
+                $unset: { expiresAt: 1 }, $push: { messages: message }
+            })).modifiedCount === 1;
+        },
+        async finish(owner, id, run, title, messages, status) {
+            const chat = await Conversation.findOne({ _id: id, owner, active: run }).select('messages').lean();
+            if (!chat) return false;
+            const additions = messages.filter(message => !chat.messages.some(existing => existing.id === message.id));
+            const update = { $set: { active: null, activeAt: null, ...(status ? { lastRun: status } : {}) } };
+            if (additions.length) {
                 update.$set.title = title;
                 update.$set.updatedAt = new Date();
-                update.$push = { messages: { $each: messages } };
+                update.$push = { messages: { $each: additions } };
             }
-            return (await Conversation.updateOne({ _id: id, owner, active: run }, update)).modifiedCount === 1;
+            return (await Conversation.updateOne({ _id: id, owner, active: run }, update)).matchedCount === 1;
+        },
+        async recoverRun(owner, id, expectedRun) {
+            return Conversation.findOneAndUpdate({ _id: id, owner, 'lastRun.state': 'running', ...(expectedRun ? { 'lastRun.id': expectedRun } : {}) },
+                { $set: { active: null, activeAt: null, 'lastRun.state': 'interrupted', 'lastRun.error': 'Atlas restarted before this reply finished. Your message is saved; send a follow-up to retry.' } }, { new: true }).lean();
+        },
+        async memoryState(id) {
+            const user = await User.findOne({ _id: id, disabled: { $ne: true } }).select('memoryEnabled memories').lean();
+            return user ? { enabled: user.memoryEnabled === true, memories: user.memories || [] } : null;
+        },
+        async setMemoryEnabled(id, enabled) {
+            return (await User.updateOne({ _id: id, disabled: { $ne: true } }, { $set: { memoryEnabled: enabled } })).matchedCount === 1;
+        },
+        async saveMemory(id, text) {
+            const now = new Date().toISOString(), memory = { id: randomUUID(), text, approved: true, createdAt: now, updatedAt: now };
+            const result = await User.updateOne({ _id: id, disabled: { $ne: true }, memoryEnabled: true,
+                $expr: { $lt: [{ $size: { $ifNull: ['$memories', []] } }, 50] } }, { $push: { memories: memory } });
+            return result.modifiedCount ? memory : null;
+        },
+        async editMemory(id, memoryId, text) {
+            const user = await User.findOneAndUpdate({ _id: id, disabled: { $ne: true }, 'memories.id': memoryId },
+                { $set: { 'memories.$.text': text, 'memories.$.updatedAt': new Date().toISOString() } }, { new: true }).select('memories').lean();
+            return user?.memories?.find(memory => memory.id === memoryId) || null;
+        },
+        async deleteMemory(id, memoryId) {
+            return (await User.updateOne({ _id: id, disabled: { $ne: true }, 'memories.id': memoryId }, { $pull: { memories: { id: memoryId } } })).modifiedCount === 1;
         },
         async remove(owner, id) {
             return (await Conversation.deleteOne({ _id: id, owner,

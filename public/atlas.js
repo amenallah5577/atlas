@@ -11,12 +11,17 @@ const columns = {
 };
 const kindName = { jobs: 'Jobs', marketplace: 'Marketplace', research: 'Web research', pdf: 'PDF analysis' };
 const state = { chat: null, history: [], historyError: '', mode: 'auto', filters: {}, file: null, run: null, submitting: false,
-    view: 0, draft: null, identity: null, requests: new AbortController(), clientId: null };
+    view: 0, draft: null, identity: null, requests: new AbortController(), clientId: null, temporary: false };
 const mobile = matchMedia('(max-width: 800px)');
 const preferenceDefaults = { defaultDepth: 'quick', enterToSend: true, autoScroll: true, theme: 'system', textSize: 'medium',
     backgroundMotion: true, reducedMotion: false, replyNotifications: false, notificationPreview: false,
     breakReminderMinutes: 0, confirmBeforeDelete: true };
 let uiPreferences = { ...preferenceDefaults };
+const depthPreference = window.AtlasUI.createDepthPreference({
+    read: key => localStorage.getItem(key), write: (key, value) => localStorage.setItem(key, value),
+    onChange: value => { $('depth').value = value; updateDepthDescription(); }
+});
+depthPreference.identity(null);
 let uiParental = { enabled: false, webResearch: true, pdfUploads: true, contentFilter: false };
 let activeUseMs = 0;
 let lastInteraction = Date.now();
@@ -188,6 +193,10 @@ function updateLibraryControl(open) {
 function renderComposer() {
     updateDepthDescription();
     const busy = Boolean(state.run || state.submitting);
+    $('temporary').disabled = busy;
+    $('temporary').setAttribute('aria-pressed', String(state.temporary));
+    $('temporary').title = state.temporary ? 'End temporary chat and return to saved chats' : 'Start a temporary chat';
+    $('temporary-notice').hidden = !state.temporary;
     $('message').readOnly = state.submitting;
     for (const control of document.querySelectorAll('#composer .shortcuts button, #composer input[name="research-depth"], #depth')) control.disabled = state.submitting;
     $('attach').disabled = state.submitting || (uiParental.enabled && !uiParental.pdfUploads);
@@ -217,7 +226,6 @@ function renderComposer() {
 function resetDraft() {
     $('message').value = '';
     $('file').value = '';
-    $('depth').value = uiPreferences.defaultDepth;
     state.mode = 'auto';
     state.filters = {};
     state.file = null;
@@ -317,6 +325,11 @@ function compare(report, listings) {
 function renderReport(wrapper, message) {
     const report = message.report;
     if (!report) return;
+    for (const calculation of report.calculations || []) {
+        const result = element('p', calculation.text, 'calculation');
+        for (const input of calculation.inputs || []) result.append(cite(report, input));
+        wrapper.append(result);
+    }
     for (const assessment of report.assessments || []) {
         const note = element('p', (assessment.conflict ? 'Sources disagree: ' : 'Atlas assessment: ') + assessment.text, 'assessment');
         for (const reference of assessment.evidence) note.append(cite(report, reference));
@@ -412,7 +425,12 @@ function messageNode(message) {
         article.append(avatar);
     }
     const body = element('div', null, 'turn-body');
-    if (message.text) body.append(element('p', message.text, 'message-text'));
+    if (message.text) {
+        const text = element('div', null, user ? 'message-text' : 'message-text markdown');
+        if (user) text.textContent = message.text;
+        else text.append(window.AtlasUI.renderMarkdown(message.text));
+        body.append(text);
+    }
     if (message.attachment) body.append(element('p', 'PDF · ' + message.attachment, 'attachment'));
     if (message.filters && Object.keys(message.filters).length) body.append(element('p', Object.values(message.filters).join(' · '), 'attachment'));
     renderReport(body, message);
@@ -440,11 +458,23 @@ function render({ replyId, animateSent = false } = {}) {
     $('transcript').hidden = !visible;
     $('chat-actions').hidden = !state.chat;
     $('archive').hidden = !state.chat || state.chat.archived === true;
+    if (state.temporary) $('archive').hidden = true;
     $('transcript').replaceChildren(...messages.map(message => {
         const node = messageNode(message);
         if (replyId && message.id === replyId) node.classList.add('turn-enter');
         return node;
     }));
+    if (!state.run && state.chat?.lastRun && ['failed', 'interrupted', 'cancelled'].includes(state.chat.lastRun.state)) {
+        const failed = state.chat.lastRun, prompt = messages.find(message => message.id === failed.messageId);
+        const recovery = element('div', null, 'run-recovery'); recovery.setAttribute('role', 'status');
+        recovery.append(element('p', failed.error || 'This reply did not finish. Your question is retained above.'));
+        if (prompt) recovery.append(button('Use this question again', () => {
+            $('message').value = prompt.text || ''; state.filters = prompt.filters || {}; state.mode = prompt.mode || 'auto';
+            state.clientId = null; renderComposer(); $('message').focus();
+            feedback(prompt.attachment ? 'Your question is ready. Reattach the PDF if the required passages are unavailable.' : 'Your question is ready. Send it when you want Atlas to try again.');
+        }, 'quiet', 'refresh'));
+        $('transcript').append(recovery);
+    }
     if (state.run) {
         if (state.run.userMessage && !messages.some(item => item.id === state.run.userMessage.id)) {
             const node = messageNode(state.run.userMessage);
@@ -468,7 +498,13 @@ function leaveView() {
     resetDraft();
     feedback();
 }
+function closeTemporaryChat() {
+    if (!state.chat?.temporary) return;
+    const id = state.chat.id;
+    fetch('/api/atlas/conversations/' + id, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {});
+}
 function newChat() {
+    closeTemporaryChat();
     leaveView();
     state.chat = null;
     render();
@@ -480,13 +516,16 @@ function goHome() {
     loadHistory();
 }
 async function openChat(id) {
+    if (state.chat?.id !== id) closeTemporaryChat();
     leaveView();
     const view = state.view;
     try {
         const chat = await api('/conversations/' + id);
         if (view !== state.view) return;
         state.chat = chat;
+        state.temporary = chat.temporary === true;
         if (chat.archived) feedback('This chat is archived. Restore it in Settings to continue the conversation.');
+        else if (chat.lastRun?.error && ['failed', 'interrupted', 'cancelled'].includes(chat.lastRun.state)) feedback(chat.lastRun.error);
         if (mobile.matches) library(false);
         if (chat.run) watch(chat.run, view);
         else { render(); scrollBottom(); }
@@ -506,18 +545,19 @@ async function watch(id, view, userMessage) {
                 const draft = state.draft;
                 state.run = null;
                 state.draft = null;
+                const chat = await api('/conversations/' + state.chat.id).catch(() => null);
+                if (view !== state.view) return;
+                if (chat) state.chat = chat;
+                else if (data.userMessage && !state.chat.messages.some(item => item.id === data.userMessage.id)) state.chat.messages.push(data.userMessage);
                 if (data.report) {
-                    const chat = await api('/conversations/' + state.chat.id).catch(() => null);
-                    if (view !== state.view) return;
-                    if (chat) state.chat = chat;
                     if (!state.chat.messages.some(item => item.id === id)) {
-                        state.chat.messages.push(data.userMessage, { id, role: 'assistant', text: data.report.text, report: data.report });
+                        state.chat.messages.push({ id, role: 'assistant', text: data.report.text, report: data.report });
                     }
                     if (data.state !== 'completed' && draft) {
-                        restoreDraft(draft, Boolean(chat?.messages.some(item => item.id === id)));
+                        restoreDraft(draft, true);
                     }
                     loadHistory();
-                } else if (draft) restoreDraft(draft);
+                } else if (draft) restoreDraft(draft, true);
                 render({ replyId: data.report ? id : undefined });
                 scrollBottom();
                 if (data.state === 'completed' && data.report) notifyReply(data.report.text);
@@ -550,7 +590,7 @@ async function watch(id, view, userMessage) {
 function restoreDraft(draft, saved = false) {
     if (draft.refresh || $('message').value || state.file || state.mode !== 'auto') return;
     $('message').value = draft.text;
-    $('depth').value = draft.depth;
+    depthPreference.restore(draft.depth, draft.depthRevision);
     state.mode = draft.mode;
     state.filters = draft.filters;
     state.file = draft.file;
@@ -560,7 +600,7 @@ async function submit(refresh = '') {
     if (state.run || state.submitting) return;
     if (state.chat?.archived) { feedback('Restore this chat from Settings → Archived chats before sending another message.'); return; }
     const draft = { text: $('message').value.trim(), mode: state.mode, depth: $('depth').value,
-        filters: state.filters, file: state.file, refresh, clientId: refresh ? crypto.randomUUID() : state.clientId || crypto.randomUUID() };
+        depthRevision: depthPreference.revision, filters: state.filters, file: state.file, refresh, clientId: refresh ? crypto.randomUUID() : state.clientId || crypto.randomUUID() };
     if (!draft.text && !draft.file && !refresh && !draft.filters.role && !draft.filters.product) {
         feedback('Enter a message or add search details.');
         $('message').focus();
@@ -572,12 +612,14 @@ async function submit(refresh = '') {
     renderComposer();
     try {
         if (!state.chat) {
-            const chat = await api('/conversations', { method: 'POST' });
+            const chat = await api('/conversations', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ temporary: state.temporary }) });
             if (view !== state.view) return;
             state.chat = chat;
         }
         const form = new FormData();
         for (const key of ['text', 'mode', 'depth', 'clientId', 'refresh']) form.append(key, draft[key]);
+        form.append('timezone', Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
         form.append('filters', JSON.stringify(draft.filters));
         if (draft.file && !refresh) form.append('file', draft.file);
         const result = await api('/conversations/' + state.chat.id + '/messages', { method: 'POST', body: form });
@@ -606,6 +648,8 @@ function exportMarkdown() {
         lines.push('', '## ' + (message.role === 'user' ? 'You' : 'Atlas'), '', message.text || '');
         const report = message.report;
         if (!report) continue;
+        for (const calculation of report.calculations || []) lines.push('- Calculation: ' + calculation.text + ' ' +
+            (calculation.inputs || []).map(reference => '[' + reference.source + ']').join(' '));
         for (const finding of report.findings) lines.push('- ' + finding.text + ' [' + finding.source + ']');
         for (const note of report.assessments || []) {
             lines.push('- ' + (note.conflict ? 'Sources disagree: ' : 'Atlas assessment: ') + note.text +
@@ -673,11 +717,15 @@ function applyProfile(user) {
     const identity = user?.id || null;
     const changed = identity !== state.identity;
     if (changed) {
+        closeTemporaryChat();
         pendingVerification = null;
         clearInterval(verificationTimer); verificationTimer = null;
         state.requests.abort();
         state.requests = new AbortController();
         state.identity = identity;
+        state.temporary = false;
+        state.chat = null;
+        depthPreference.identity(identity, cachedPreferences(identity).defaultDepth);
         uiParental = { enabled: false, webResearch: true, pdfUploads: true, contentFilter: false };
         applyPreferences(cachedPreferences(identity));
         state.history = [];
@@ -1079,6 +1127,16 @@ $('history-search').addEventListener('keydown', event => {
     }
 });
 $('new-chat').addEventListener('click', newChat);
+$('temporary').addEventListener('click', () => {
+    if (state.run || state.submitting) return;
+    state.temporary = !state.temporary;
+    newChat();
+});
+window.addEventListener('pagehide', () => {
+    if (!state.chat?.temporary) return;
+    fetch('/api/atlas/conversations/' + state.chat.id, { method: 'DELETE', credentials: 'same-origin', keepalive: true }).catch(() => {});
+    state.chat = null; state.run = null; state.draft = null; resetDraft();
+});
 $('chat-actions').addEventListener('click', () => $('actions-dialog').showModal());
 $('export').addEventListener('click', () => { $('actions-dialog').close(); exportMarkdown(); });
 $('print').addEventListener('click', () => {
@@ -1126,7 +1184,12 @@ function updateDepthDescription() {
         'Detailed · Stronger reasoning, more context, and an extra evidence review for research.' :
         'Quick · Faster answers and focused research.';
 }
-for (const radio of document.querySelectorAll('[name="research-depth"]')) radio.addEventListener('change', () => { $('depth').value = radio.value; updateDepthDescription(); });
+for (const radio of document.querySelectorAll('[name="research-depth"]')) {
+    const choose = () => { if (radio.checked) { depthPreference.choose(radio.value); renderComposer(); } };
+    radio.addEventListener('change', choose);
+    // Clicking the already-selected Quick option is still an explicit choice.
+    radio.addEventListener('click', choose);
+}
 function setTheme(theme) {
     document.documentElement.dataset.theme = theme;
     $('theme').setAttribute('aria-label', 'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' theme');
@@ -1154,7 +1217,8 @@ function applyPreferences(values) {
     root.dataset.backgroundMotion = String(next.backgroundMotion);
     root.dataset.reducedMotion = String(next.reducedMotion);
     setTheme(next.theme === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : next.theme);
-    if (!$('message').value && !state.run && !state.submitting) { $('depth').value = next.defaultDepth; renderComposer(); }
+    depthPreference.default(next.defaultDepth);
+    renderComposer();
     try { localStorage.setItem('atlas-preferences:' + (state.identity || 'guest'), JSON.stringify(next)); } catch { /* Current preferences still apply. */ }
 }
 function notifyReply(text) {

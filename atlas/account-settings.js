@@ -126,7 +126,7 @@ function createAccountSettings({ store, env, current, issue, verifyPassword, has
         const conversations = await store.listAllConversations('account:' + req.account._id);
         res.set('Content-Disposition', 'attachment; filename="atlas-account-export.json"');
         res.json({ exportedAt: new Date().toISOString(), user: publicUser(req.account), preferences: preferences(req.account),
-            parental: parental(req.account), conversations });
+            parental: parental(req.account), memories: store.memoryState ? await store.memoryState(req.account._id) : { enabled: false, memories: [] }, conversations });
     }));
     router.post('/delete-chats', route(async (req, res) => {
         if (req.body?.confirmation !== 'DELETE') throw new AtlasError(400, 'Type DELETE to confirm deleting your chats.');

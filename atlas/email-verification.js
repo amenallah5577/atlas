@@ -20,14 +20,15 @@ function createEmailVerification({ store, env, delivery = createEmailDelivery(en
         const now = clock();
         if (previousId && new Date(record.resendAt) > now) throw new AtlasError(429, 'Wait before requesting another verification email.', Math.ceil((new Date(record.resendAt) - now) / 1000));
         await delivery.verifyDomain(record.email);
-        await store.reserve('email-free', 'day', 1, 260);
-        await store.reserve('email-recipient-' + mac(record.email), 'day', 1, 10);
         const code = String(crypto.randomInt(100000, 1000000));
         const id = crypto.randomBytes(32).toString('hex');
         const next = { ...record, _id: mac(record.email), id, codeHash: mac(id + ':' + code), attempts: 0,
             createdAt: now.toISOString(), expiresAt: new Date(+now + 10 * 60_000).toISOString(), resendAt: new Date(+now + 60_000).toISOString() };
         await store.putEmailVerification(next, now, previousId);
-        try { await delivery.send({ email: next.email, code, id }); }
+        try {
+            await store.reserveEmailDelivery(mac(record.email), now);
+            await delivery.send({ email: next.email, code, id });
+        }
         catch (error) { await store.deleteEmailVerification(id, next.browserHash); throw error; }
         return next;
     }
@@ -45,11 +46,14 @@ function createEmailVerification({ store, env, delivery = createEmailDelivery(en
             const record = binding ? await store.pendingEmailVerification(binding, clock()) : null;
             return { verification: record ? present(record) : null };
         },
-        async resend(req, id) {
+        async resend(req, id, res) {
             if (!/^[a-f0-9]{64}$/.test(id || '')) throw invalid();
             const record = await store.getEmailVerification(id, browser(req), clock());
             if (!record) throw invalid();
-            return { verification: present(await send(record, id)) };
+            const next = await send(record, id);
+            const token = req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith(cookieName + '='))?.slice(cookieName.length + 1);
+            if (res && token) res.cookie(cookieName, token, cookieOptions);
+            return { verification: present(next) };
         },
         async verify(req, id, code) {
             if (!/^[a-f0-9]{64}$/.test(id || '') || !/^\d{6}$/.test(code || '')) throw invalid();

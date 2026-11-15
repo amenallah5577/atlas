@@ -30,7 +30,7 @@ function createLocalStore(filename) {
             throw error;
         }
     }
-    function owned(owner, id) { return data.chats[id]?.owner === owner ? data.chats[id] : null; }
+    function owned(owner, id) { const chat = data.chats[id]; return chat?.owner === owner && (!chat.expiresAt || new Date(chat.expiresAt).getTime() > Date.now()) ? chat : null; }
     function busy(chat) { return chat.active && Date.now() - chat.activeAt < 180_000; }
     function publicUser(user) {
         const fields = ['_id', 'email', 'name', 'disabled', 'createdAt', 'lastLoginAt', 'termsAcceptedAt', 'termsVersion'];
@@ -59,7 +59,7 @@ function createLocalStore(filename) {
         ...localVerificationStore(() => data, change),
         ready() {},
         async list(owner, archived = false) {
-            return Object.values(data.chats).filter(chat => chat.owner === owner && (chat.archived === true) === archived)
+            return Object.values(data.chats).filter(chat => owned(owner, chat._id) && (chat.archived === true) === archived)
                 .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 60)
                 .map(chat => ({ _id: chat._id, title: chat.title, updatedAt: chat.updatedAt, archived: chat.archived === true }));
         },
@@ -67,7 +67,9 @@ function createLocalStore(filename) {
         async create(owner, id) {
             return change(() => {
                 const now = new Date().toISOString();
-                data.chats[id] = { _id: id, owner, title: 'New chat', messages: [], createdAt: now, updatedAt: now };
+                for (const [key, chat] of Object.entries(data.chats)) if (chat.expiresAt && new Date(chat.expiresAt).getTime() <= Date.now()) delete data.chats[key];
+                if (owner.startsWith('guest:') && Object.values(data.chats).filter(chat => chat.owner === owner && !chat.messages.length).length >= 5) throw new AtlasError(429, 'Use or delete an empty chat before creating another.');
+                data.chats[id] = { _id: id, owner, title: 'New chat', messages: [], createdAt: now, updatedAt: now, ...(owner.startsWith('guest:') ? { expiresAt: new Date(Date.now() + 86400_000).toISOString() } : {}) };
                 return structuredClone(data.chats[id]);
             });
         },
@@ -76,11 +78,48 @@ function createLocalStore(filename) {
             if (!chat || busy(chat)) return false;
             return change(() => { chat.active = run; chat.activeAt = Date.now(); return true; });
         },
-        async finish(owner, id, run, title, messages) {
+        async beginRun(owner, id, run, title, message) {
+            const chat = owned(owner, id);
+            if (!chat || chat.active !== run || chat.messages.some(existing => existing.id === message.id)) return false;
+            return change(() => {
+                chat.title = title; chat.updatedAt = new Date().toISOString(); delete chat.expiresAt;
+                chat.messages.push(structuredClone(message));
+                chat.lastRun = { id: run, state: 'running', messageId: message.id, startedAt: new Date().toISOString() };
+                return true;
+            });
+        },
+        async recoverRun(owner, id, expectedRun) {
+            const chat = owned(owner, id);
+            if (!chat || chat.lastRun?.state !== 'running' || (expectedRun && chat.lastRun.id !== expectedRun)) return null;
+            return change(() => { chat.active = null; chat.lastRun.state = 'interrupted'; chat.lastRun.error = 'Atlas restarted before this reply finished. Your message is saved; send a follow-up to retry.'; return structuredClone(chat); });
+        },
+        async memoryState(id) {
+            const user = data.users[id];
+            return user && !user.disabled ? { enabled: user.memoryEnabled === true, memories: structuredClone(user.memories || []) } : null;
+        },
+        async setMemoryEnabled(id, enabled) {
+            const user = data.users[id]; if (!user || user.disabled) return false;
+            return change(() => { user.memoryEnabled = enabled; return true; });
+        },
+        async saveMemory(id, text) {
+            const user = data.users[id]; if (!user || user.disabled || !user.memoryEnabled || (user.memories || []).length >= 50) return null;
+            return change(() => { const now = new Date().toISOString(); const memory = { id: randomUUID(), text, approved: true, createdAt: now, updatedAt: now }; (user.memories ||= []).push(memory); return structuredClone(memory); });
+        },
+        async editMemory(id, memoryId, text) {
+            const user = data.users[id], memory = user?.memories?.find(item => item.id === memoryId); if (!memory || user.disabled) return null;
+            return change(() => { memory.text = text; memory.updatedAt = new Date().toISOString(); return structuredClone(memory); });
+        },
+        async deleteMemory(id, memoryId) {
+            const user = data.users[id]; if (!user || user.disabled || !user.memories?.some(item => item.id === memoryId)) return false;
+            return change(() => { user.memories = user.memories.filter(item => item.id !== memoryId); return true; });
+        },
+        async finish(owner, id, run, title, messages, status) {
             const chat = owned(owner, id);
             if (!chat || chat.active !== run) return false;
             return change(() => {
                 chat.active = null;
+                if (status) chat.lastRun = structuredClone(status);
+                messages = messages.filter(message => !chat.messages.some(existing => existing.id === message.id));
                 if (messages.length) {
                     chat.title = title;
                     chat.updatedAt = new Date().toISOString();

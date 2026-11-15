@@ -403,6 +403,36 @@ button > .glyph, a > .glyph, h2 > .glyph, label > .glyph, button > [data-icon] {
 .provider-mark { width: 19px; height: 19px; flex: 0 0 19px; }
 .provider-button > .glyph { width: 15px; height: 15px; margin: 0 0 0 auto; }
 .provider-connected:disabled { color: var(--teal); opacity: 1; background: var(--tint); }
+.temporary-toggle { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; font-size: 12px; }
+.temporary-toggle[aria-pressed="true"] { color: var(--teal); background: var(--tint); box-shadow: inset 0 0 0 1px var(--teal); }
+.temporary-toggle .glyph { width: 16px; height: 16px; margin: 0; }
+.temporary-notice { margin: 0 auto 8px; max-width: 800px; text-align: center; color: var(--teal); font-size: 11px; line-height: 1.5; }
+.markdown { white-space: normal; overflow-wrap: anywhere; }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown p, .markdown ul, .markdown ol, .markdown blockquote { margin: 0 0 12px; }
+.markdown li + li { margin-top: 5px; }
+.markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { font-family: inherit; font-size: 1.08em; margin: 18px 0 9px; }
+.markdown ul, .markdown ol { padding-left: 23px; }
+.markdown code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .9em; background: var(--tint); padding: 2px 4px; border-radius: 4px; }
+.markdown .code-block { margin: 14px 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; min-width: 0; }
+.code-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 10px; color: var(--muted); background: var(--tint); font-size: 11px; }
+.markdown .code-block pre { margin: 0; padding: 13px; max-width: 100%; overflow-x: auto; white-space: pre; line-height: 1.55; }
+.markdown .code-block code { background: transparent; padding: 0; border-radius: 0; }
+.copy-code { min-height: 32px; font-size: 11px; }
+.markdown blockquote { border-left: 3px solid var(--teal); padding-left: 12px; color: var(--muted); }
+.markdown-table { margin: 14px 0; overflow-x: auto; max-width: 100%; }
+.markdown-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.markdown-table th, .markdown-table td { padding: 9px; border: 1px solid var(--line); text-align: left; min-width: 100px; }
+.markdown-table th { background: var(--tint); }
+.run-recovery { margin: 10px 0 20px; padding: 13px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); font-size: 12px; }
+.run-recovery p { margin: 0 0 8px; line-height: 1.6; }
+.calculation { padding: 10px 12px; border-left: 3px solid var(--teal); background: var(--tint); border-radius: 0 8px 8px 0; font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) {
+    .temporary-toggle { padding-inline: 7px; font-size: 10px; gap: 3px; }
+    .temporary-toggle .glyph { width: 14px; height: 14px; }
+    .temporary-notice { padding-inline: 5px; font-size: 10px; }
+}
 .provider-availability, .auth-help { color: var(--muted); font-size: 11px; margin-top: 8px; }
 .auth-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 11px; margin: 19px 0 13px; }
 .auth-divider::before, .auth-divider::after { content: ''; height: 1px; flex: 1; background: var(--line); }

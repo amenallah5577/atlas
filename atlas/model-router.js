@@ -112,7 +112,7 @@ function createModelRouter({ env, store, request, AtlasError }) {
             try { ready(); return { provider, configured: true, quick: modelFor('quick'), detailed: modelFor('detailed') }; }
             catch (error) { return { provider, configured: false, error: error.message }; }
         },
-        async complete(messages, structured, signal, { depth = 'quick', purpose = 'answer', onWait } = {}) {
+        async complete(messages, structured, signal, { depth = 'quick', purpose = 'answer', onWait, schema } = {}) {
             ready(depth);
             signal.throwIfAborted();
             const profile = profileFor(depth), model = modelFor(depth, purpose);
@@ -154,15 +154,17 @@ function createModelRouter({ env, store, request, AtlasError }) {
                 while (!structured && messages.length > 2 && Buffer.byteLength(JSON.stringify(messages)) > 12_000) {
                     messages = [messages[0], ...messages.slice(2)];
                 }
-                maxTokens = Math.min(maxTokens, 7400 - Math.ceil(Buffer.byteLength(JSON.stringify(messages)) / 2));
+                maxTokens = Math.min(maxTokens, 7400 - Math.ceil(Buffer.byteLength(JSON.stringify(messages) + (schema ? JSON.stringify(schema) : '')) / 2));
                 if (maxTokens < 550) throw new AtlasError(429, 'This request is too large for the free model allowance. Shorten it or start a new chat.', 60);
             }
-            await reserve(model, maxTokens, messages, signal, { depth, purpose, onWait });
-            const reasoning = purpose === 'plan' ? 'low' : depth === 'detailed' ? 'high' : 'low';
+            await reserve(model, maxTokens, schema ? [...messages, { role: 'system', content: JSON.stringify(schema) }] : messages, signal, { depth, purpose, onWait });
+            // Structured extraction must leave room for the complete JSON object under free token limits.
+            // Detailed still uses the larger model and a separate review; open-ended Detailed answers retain high effort.
+            const reasoning = purpose === 'plan' || (structured && schema) ? 'low' : depth === 'detailed' ? 'high' : 'low';
             const body = provider === 'groq' ? {
                 model, messages, max_completion_tokens: maxTokens,
                 ...(model.startsWith('openai/gpt-oss') ? { reasoning_effort: reasoning, include_reasoning: false } : { reasoning_format: 'hidden' }),
-                ...(structured ? { response_format: { type: 'json_object' } } : {})
+                ...(structured ? { response_format: schema ? { type: 'json_schema', json_schema: { name: 'atlas_' + purpose, strict: true, schema } } : { type: 'json_object' } } : {})
             } : {
                 model, messages, max_tokens: maxTokens,
                 provider: { allow_fallbacks: false, max_price: { prompt: 0, completion: 0 } },

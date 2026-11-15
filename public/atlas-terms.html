@@ -33,6 +33,8 @@
             <p>Google account information is used for sign-in and account management. Atlas does not sell it or use it for advertising or model training. Email signup requires a code sent to your inbox; codes expire after ten minutes and are stored as keyed hashes.</p>
             <p>Render hosts Atlas, MongoDB stores account data and saved chats, and Brevo delivers verification emails. Messages and relevant document excerpts are sent to the configured model provider when you request an answer; web research sends search queries to the search provider. Your social sign-in profile is not added to model prompts.</p>
             <p>You can delete saved conversations from Atlas.</p>
+            <p>Approved memory is optional and starts disabled. When enabled, each new remembered preference or fact requires your approval. You can view, edit, delete, or disable memories in Settings → Data controls. Approved memories may be included as context when answering a saved conversation.</p>
+            <p>Temporary chats do not use or create approved memories and are not saved in conversation history. Their messages, evidence, and document indexes are held only in server memory until you close the temporary chat or after thirty minutes of inactivity. A server restart also removes them. Temporary-chat content is excluded from saved moderation records and application logs; necessary usage totals and abuse-prevention metadata may still be retained. Requests still send messages or search queries to the configured model and search providers.</p>
             <p>Use Settings to export your account data or request deletion through the account controls. For account or privacy questions, contact <a href="mailto:amenallah5577@gmail.com">Atlas support</a>.</p>
         </section>
         <section>
@@ -49,7 +51,7 @@
         <section>
             <h2>Account activity and moderation</h2>
             <p>The site owner can review saved chats and activity for moderation. When you create an account, you agree that the site owner may review your saved prompts, responses, research results, and related evidence to administer Atlas and check compliance with these terms.</p>
-            <p>Activity logs retain submitted requests and review notes after conversation deletion so the owner can investigate abuse. The owner administration page provides access to saved account history and these activity records.</p>
+            <p>For saved chats, activity logs retain submitted requests and review notes after conversation deletion so the owner can investigate abuse. The owner administration page provides access to saved account history and these activity records. Temporary-chat transcripts are excluded; the owner can see necessary usage totals and abuse-prevention metadata rather than their messages.</p>
             <p>The owner may disable an account after reviewing activity that violates these rules. Review decisions are made by the owner. An account's content is not automatically treated as a violation merely because a search contains a sensitive topic.</p>
         </section>
     </main>

@@ -116,7 +116,7 @@ function createAccounts({ store, env, providers, emailDelivery, verificationCloc
     }));
     router.get('/verification', route(async (req, res) => { res.json(await verification.pending(req)); }));
     router.post('/verification/resend', route(async (req, res) => {
-        res.status(202).json(await verification.resend(req, req.body?.verificationId));
+        res.status(202).json(await verification.resend(req, req.body?.verificationId, res));
     }));
     router.post('/verification/confirm', passwordWork(async (req, res) => {
         const pending = await verification.verify(req, req.body?.verificationId, req.body?.code);

@@ -25,12 +25,19 @@ async function fixture(t, production = false) {
     const base = 'http://127.0.0.1:' + server.address().port + '/api/atlas';
     function client() {
         const cookies = new Map();
+        const expirations = new Map();
         return async (url, body, headers = {}) => {
+            for (const [name, expires] of expirations) if (expires <= now) cookies.delete(name);
             const response = await fetch(base + url, { method: body === undefined ? 'GET' : 'POST',
                 headers: { 'Content-Type': 'application/json', Cookie: [...cookies].map(([key, value]) => key + '=' + value).join('; '), ...headers },
                 ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
             const setCookies = response.headers.getSetCookie();
-            for (const cookie of setCookies) { const pair = cookie.split(';')[0], offset = pair.indexOf('='); cookies.set(pair.slice(0, offset), pair.slice(offset + 1)); }
+            for (const cookie of setCookies) {
+                const pair = cookie.split(';')[0], offset = pair.indexOf('='), name = pair.slice(0, offset);
+                cookies.set(name, pair.slice(offset + 1));
+                const maxAge = cookie.match(/Max-Age=(\d+)/i);
+                if (maxAge) expirations.set(name, now + Number(maxAge[1]) * 1000);
+            }
             return { status: response.status, data: await response.json().catch(() => null), setCookies };
         };
     }
@@ -86,6 +93,31 @@ test('concurrent correct-code submissions consume a verification once', async t 
     const results = await Promise.all([f.confirm(call, pending), f.confirm(call, pending)]);
     assert.deepEqual(results.map(result => result.status).sort(), [201, 400]);
     assert.equal((await f.store.listUsers({})).users.length, 1);
+});
+
+test('resending near expiry refreshes the browser binding for the replacement code', async t => {
+    const f = await fixture(t, true), call = f.client();
+    const first = (await f.register(call)).data.verification;
+    f.advance(9 * 60_000);
+    const resent = await call('/auth/verification/resend', { verificationId: first.id });
+    assert.equal(resent.status, 202);
+    assert(resent.setCookies.some(cookie => cookie.startsWith('__Host-atlas_verify=') && /Max-Age=600/.test(cookie) && /HttpOnly/.test(cookie) && /Secure/.test(cookie)));
+    f.advance(61_000);
+    assert.equal((await f.confirm(call, resent.data.verification)).status, 201);
+});
+
+test('rejected cooldown and recipient-limit requests do not consume the global email allowance', async t => {
+    const f = await fixture(t), call = f.client();
+    assert.equal((await f.register(call)).status, 202);
+    assert.equal((await f.register(call)).status, 429);
+    const used = async () => Object.entries(JSON.parse(await fs.readFile(f.filename, 'utf8')).quotas)
+        .filter(([key]) => key.startsWith('email-free:day:')).reduce((sum, [, quota]) => sum + quota.used, 0);
+    assert.equal(await used(), 1);
+    const recipient = 'a'.repeat(64);
+    for (let i = 0; i < 10; i++) await f.store.reserveEmailDelivery(recipient, new Date());
+    assert.equal(await used(), 11);
+    await assert.rejects(f.store.reserveEmailDelivery(recipient, new Date()), { status: 429 });
+    assert.equal(await used(), 11);
 });
 
 test('legacy accounts require password and inbox proof, preserve ownership, and reject revoked pending logins', async t => {

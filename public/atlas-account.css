@@ -146,3 +146,8 @@
     }
 }
 @media print { .account-popover, .account-settings-dialog { display: none !important; } }
+.memory-controls { margin-block: 14px 22px; }
+.memory-controls h4 { margin: 0 0 10px; }
+.memory-item { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.memory-item > p { margin: 0 0 9px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; }
+.memory-add { margin-top: 16px; }

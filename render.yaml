@@ -49,3 +49,5 @@ services:
         sync: false
       - key: ATLAS_EMAIL_FREE_PLAN_CONFIRMED
         sync: false
+      - key: ATLAS_INTELLIGENCE_V2
+        value: "true"

@@ -161,7 +161,7 @@ npm run check
 npm run eval:check
 ```
 
-The current automated suite contains **118 tests** covering model routing, free quota handling, research review, passage relevance, bounded evidence repair, conversation context, evidence validation, PDF parsing, account isolation, OAuth callbacks and issuer validation, profile photos, preferences, session revocation, parental PIN controls, archives, exports, and deletion races.
+The current automated suite contains **147 tests** covering model routing, free quota handling, research review, passage relevance, bounded evidence repair, conversation context, evidence validation, PDF parsing, account isolation, OAuth callbacks and issuer validation, profile photos, preferences, session revocation, parental PIN controls, archives, exports, and deletion races.
 
 [GitHub Actions](https://github.com/amenallah5577/atlas/actions) runs installation, syntax checks, tests, and the evaluation dry run on pushes and pull requests. The [evaluation guide](eval/README.md) explains the fixed-source research benchmark. Fixture results do not establish live search accuracy or production readiness.
 
@@ -185,3 +185,9 @@ The current automated suite contains **118 tests** covering model routing, free 
 | [Environment template](.env.example) | Server-side configuration variables |
 
 Built on [EchoSphere](https://github.com/amenallah5577/EchoSphere), with Atlas-specific UI, account services, research routing, and `/api/atlas/*` endpoints.
+
+### Atlas intelligence upgrade
+
+Set `ATLAS_INTELLIGENCE_V2=true` to enable structured request decisions, contextual follow-ups, scoped PDF retrieval, strict research records, and deterministic calculations. Set it to `false` to return to the previous response workflow. Quick/Detailed selection persists per identity. Data controls offer explicit approved memory; temporary chats use bounded RAM and expire after 30 idle minutes without saved transcripts.
+
+`npm run eval:atlas -- --dry-run` validates the 100-case English dataset (30 held-out cases). `npm run eval:atlas` exercises the real pipeline with scripted model responses and synthetic frozen retrieval. `npm run eval:atlas -- --live --category pdf --limit 1` uses the configured free Groq account with frozen retrieval. Fixture success is not measured model accuracy. Release-quality targets require complete live-model results with reviewed annotations; these targets are not established yet.

@@ -2,6 +2,10 @@ const { AtlasError } = require('./research');
 
 const invalid = () => new AtlasError(400, 'The code is invalid or expired. Request a new code.');
 const cooldown = seconds => new AtlasError(429, 'Wait before requesting another verification email.', Math.max(1, seconds));
+function allowance(now) {
+    const end = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+    return { end, key: 'email-free:day:' + end, retry: Math.max(1, Math.ceil((end - now.getTime()) / 1000)) };
+}
 
 function mongoVerificationStore(mongoose) {
     const schema = new mongoose.Schema({
@@ -14,6 +18,18 @@ function mongoVerificationStore(mongoose) {
     const Pending = mongoose.models.AtlasEmailVerification || mongoose.model('AtlasEmailVerification', schema);
     const match = (id, browserHash, now) => ({ id, browserHash, expiresAt: { $gt: now } });
     return {
+        async reserveEmailDelivery(recipient, now) {
+            if (!/^[a-f0-9]{64}$/.test(recipient)) throw new AtlasError(400, 'Invalid email allowance request.');
+            const { end, key, retry } = allowance(now);
+            const Quota = mongoose.models.AtlasQuota;
+            try {
+                await Quota.updateOne({ _id: key, used: { $lt: 260 }, ['recipients.' + recipient]: { $not: { $gte: 10 } } },
+                    { $inc: { used: 1, ['recipients.' + recipient]: 1 }, $setOnInsert: { expires: new Date(end + 86400_000) } }, { upsert: true });
+            } catch (error) {
+                if (error.code !== 11000) throw error;
+                throw new AtlasError(429, 'Atlas has reached its free verification email allowance for this day.', retry);
+            }
+        },
         async putEmailVerification(record, now, previousId) {
             const { _id, ...fields } = record;
             try {
@@ -45,6 +61,20 @@ function localVerificationStore(read, change) {
     const pending = (id, browserHash, now) => Object.values(entries()).find(record =>
         record.id === id && record.browserHash === browserHash && new Date(record.expiresAt) > now);
     return {
+        async reserveEmailDelivery(recipient, now) {
+            if (!/^[a-f0-9]{64}$/.test(recipient)) throw new AtlasError(400, 'Invalid email allowance request.');
+            const { end, key, retry } = allowance(now);
+            return change(() => {
+                const quota = read().quotas[key] || { used: 0, end, recipients: {} };
+                if (quota.used >= 260 || (quota.recipients?.[recipient] || 0) >= 10) {
+                    throw new AtlasError(429, 'Atlas has reached its free verification email allowance for this day.', retry);
+                }
+                quota.recipients ||= {};
+                quota.used++;
+                quota.recipients[recipient] = (quota.recipients[recipient] || 0) + 1;
+                read().quotas[key] = quota;
+            });
+        },
         async putEmailVerification(record, now, previousId) {
             const existing = entries()[record._id];
             if (existing && new Date(existing.resendAt) > now) throw cooldown(Math.ceil((new Date(existing.resendAt) - now) / 1000));

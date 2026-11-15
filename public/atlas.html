@@ -6,10 +6,11 @@
     <meta name="color-scheme" content="light dark">
     <title>Atlas · EchoSphere</title>
     <link rel="icon" type="image/svg+xml" href="/atlas-mark.svg?v=echo-4">
-    <link rel="stylesheet" href="/atlas.css?v=intelligence-8">
-    <link rel="stylesheet" href="/atlas-account.css?v=intelligence-8">
-    <script defer src="/atlas-account.js?v=intelligence-8"></script>
-    <script defer src="/atlas.js?v=intelligence-8"></script>
+    <link rel="stylesheet" href="/atlas.css?v=intelligence-9">
+    <link rel="stylesheet" href="/atlas-account.css?v=intelligence-9">
+    <script defer src="/atlas-ui.js?v=intelligence-9"></script>
+    <script defer src="/atlas-account.js?v=intelligence-9"></script>
+    <script defer src="/atlas.js?v=intelligence-9"></script>
 </head>
 <body>
     <a class="skip" href="#message">Skip to message</a>
@@ -60,6 +61,7 @@
                 <button class="header-atlas-mark logo-home" type="button" data-home data-icon="echo" aria-label="Atlas home" title="Atlas home"></button>
             </div>
             <div class="top-actions">
+                <button class="quiet temporary-toggle" id="temporary" type="button" aria-pressed="false" title="Start a temporary chat"><span data-icon="shield" aria-hidden="true"></span><span>Temporary</span></button>
                 <span id="identity">Guest</span>
                 <button class="quiet auth-button" id="signin" type="button"><span data-icon="login" aria-hidden="true"></span> Sign in</button>
                 <button class="primary auth-button" id="signup" type="button"><span data-icon="user-plus" aria-hidden="true"></span> Sign up</button>
@@ -85,6 +87,7 @@
             </div>
         </div>
         <div class="composer-area">
+            <p id="temporary-notice" class="temporary-notice" hidden>Temporary chat · Not saved · Memory off. Ends when you close it or after 30 minutes of inactivity.</p>
             <form id="composer" class="composer">
                 <div id="draft-chips" class="draft-chips" hidden></div>
                 <textarea id="message" aria-label="Message Atlas" placeholder="Message Atlas…" rows="2" maxlength="2500"></textarea>

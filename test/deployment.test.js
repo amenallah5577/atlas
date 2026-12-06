@@ -156,3 +156,39 @@ test('shutdown cancels an active model request, releases its conversation lock, 
     assert.equal(rejected.status, 503);
     assert.equal((await api('/conversations/' + chat.id)).data.run, null);
 });
+
+test('Atlas serves the built React app with immutable assets and falls back to the classic page', async () => {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const path = require('node:path');
+    const { serveAtlasPages } = require('../lib/deployment');
+    const classicPage = path.resolve(__dirname, '..', 'public', 'atlas.html');
+    const webDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-web-'));
+    const app = express();
+    serveAtlasPages(app, { env: { ATLAS_STANDALONE: 'true' }, webDir, classicPage });
+    const server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
+    const base = 'http://127.0.0.1:' + server.address().port;
+    try {
+        let response = await fetch(base + '/atlas');
+        assert.equal(response.headers.get('cache-control'), 'no-cache');
+        assert.ok((await response.text()).includes('/atlas.js?v='), 'classic page is served while no build exists');
+
+        fs.mkdirSync(path.join(webDir, 'assets'));
+        fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><title>Atlas · EchoSphere</title><div id="root"></div>');
+        fs.writeFileSync(path.join(webDir, 'assets', 'index-abc123.js'), 'console.log(1)');
+        for (const page of ['/', '/atlas']) {
+            response = await fetch(base + page);
+            assert.equal(response.headers.get('cache-control'), 'no-cache');
+            assert.ok((await response.text()).includes('<div id="root">'), page + ' serves the built app');
+        }
+        response = await fetch(base + '/atlas/classic');
+        assert.ok((await response.text()).includes('/atlas.js?v='), 'the classic page stays available as a rollback');
+        response = await fetch(base + '/app/assets/index-abc123.js');
+        assert.equal(response.status, 200);
+        assert.match(response.headers.get('cache-control'), /max-age=31536000.*immutable/);
+        assert.equal((await fetch(base + '/app/assets/missing.js')).status, 404);
+    } finally {
+        await new Promise(resolve => server.close(resolve));
+        fs.rmSync(webDir, { recursive: true, force: true });
+    }
+});

@@ -8,7 +8,7 @@ The current public preview is **[echosphere-atlas.onrender.com](https://echosphe
 
 Use a hosted MongoDB database, such as a MongoDB Atlas Free cluster, with an application database user and network access for the Render service. Keep the connection string, provider keys, and owner credentials out of Git. Do not upload the local development database or test accounts as deployment assets.
 
-Create the service from the repository's Render Blueprint. It selects the Free instance, Node.js 22, `npm ci --omit=dev`, `npm start`, and `/healthz` for readiness. Enter the private values requested by Render:
+Create the service from the repository's Render Blueprint. It selects the Free instance, Node.js 22, `npm ci --omit=dev` (which also builds the interface), `npm start`, and `/healthz` for readiness. Enter the private values requested by Render:
 
 | Variable | Purpose |
 | --- | --- |
@@ -33,9 +33,15 @@ The generated password is saved privately in the specified ignored file. Put the
 
 ## Projects, documents and search cache
 
-These features need no new secrets or environment variables. `npm ci --omit=dev` installs the `mammoth` Word parser with the other dependencies. On the first start after updating, Atlas creates the `atlasprojects`, `atlasdocuments` and `atlassearchcaches` collections and their indexes (including a TTL index that expires cached Tavily results), so the deploy may take a few seconds longer.
+These features need no new secrets or environment variables. The build installs the `mammoth` Word parser with the other dependencies. On the first start after updating, Atlas creates the `atlasprojects`, `atlasdocuments` and `atlassearchcaches` collections and their indexes (including a TTL index that expires cached Tavily results), so the deploy may take a few seconds longer.
 
 Library documents are stored in MongoDB with their extracted text: at most 25 documents per account and 2 MB of text each, so one very active account can use up to about 50 MB. The MongoDB Atlas Free tier holds 512 MB in total; watch its storage graph as accounts grow and ask users to delete old documents (or lower the limits in `atlas/store.js`) before it fills. Guest uploads are never stored. `ATLAS_MAX_ACTIVE=2` limits concurrent replies, which also bounds memory used for parsing 5 MB uploads on the Free instance.
+
+## React interface build
+
+The chat interface is a React + Vite app in `web/`. `npm run build` compiles it into `dist/web` (ignored by Git), and runs automatically after every `npm ci` or `npm install` through the `postinstall` script. Vite and React are regular dependencies for that reason, so the existing `npm ci --omit=dev` build command on Render produces the interface with no dashboard change. Express serves it at `/atlas` (and at `/` when `ATLAS_STANDALONE=true`) with `Cache-Control: no-cache`, and serves the fingerprinted files under `/app/assets/` as immutable for a year.
+
+If `dist/web` is missing, `/atlas` falls back to the classic interface, so a deploy never shows a blank page. The classic interface also stays at `/atlas/classic` as a rollback until the redesign replaces it. After a deploy, `/atlas` should load `/app/assets/index-….js`.
 
 ## Verify and update
 

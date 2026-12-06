@@ -10,6 +10,7 @@ const conversationSchema = new mongoose.Schema({
     createdAt: Date, updatedAt: Date, expiresAt: Date, lastRun: mongoose.Schema.Types.Mixed
 }, { bufferCommands: false });
 conversationSchema.index({ owner: 1, updatedAt: -1 });
+conversationSchema.index({ owner: 1, projectId: 1, updatedAt: -1 });
 conversationSchema.index({ updatedAt: -1, _id: 1 });
 conversationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 const quotaSchema = new mongoose.Schema({
@@ -27,6 +28,7 @@ projectSchema.index({ owner: 1, updatedAt: -1 });
 const documentSchema = new mongoose.Schema({ _id: String, id: String, owner: { type: String, required: true }, projectId: String,
     title: String, type: String, pages: [mongoose.Schema.Types.Mixed], bytes: Number, createdAt: Date }, { bufferCommands: false });
 documentSchema.index({ owner: 1, createdAt: -1 });
+documentSchema.index({ owner: 1, projectId: 1, createdAt: -1 });
 const Project = mongoose.models.AtlasProject || mongoose.model('AtlasProject', projectSchema);
 const LibraryDocument = mongoose.models.AtlasDocument || mongoose.model('AtlasDocument', documentSchema);
 const PROJECT_LIMIT = 20, DOCUMENT_LIMIT = 25;

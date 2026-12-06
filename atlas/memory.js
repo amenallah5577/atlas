@@ -72,4 +72,4 @@ function createMemoryRouter({ store }) {
     }));
     return router;
 }
-module.exports = { createMemoryRouter, relevantMemories, suggestedMemories, memoryText };
+module.exports = { createMemoryRouter, relevantMemories, suggestedMemories, memoryText, instructionPattern: instructions };

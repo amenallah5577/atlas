@@ -9,9 +9,13 @@ const columns = {
     jobs: ['title', 'employer', 'location', 'remote eligibility', 'employment type', 'salary and period', 'posted date', 'requirements'],
     marketplace: ['product and variant', 'seller', 'price and currency', 'availability', 'delivery region', 'shipping and taxes', 'specifications']
 };
-const kindName = { jobs: 'Jobs', marketplace: 'Marketplace', research: 'Web research', pdf: 'PDF analysis' };
+const kindName = { jobs: 'Jobs', marketplace: 'Marketplace', research: 'Web research', pdf: 'Document analysis' };
+const typeName = { pdf: 'PDF', docx: 'Word', txt: 'Text', md: 'Markdown', csv: 'CSV' };
+const DOCUMENT_FILE = /\.(?:pdf|docx|txt|md|markdown|csv)$/i;
+const passageLabel = passage => passage.label || (passage.page ? 'Page ' + passage.page : '');
 const state = { chat: null, history: [], historyError: '', mode: 'auto', filters: {}, file: null, run: null, submitting: false,
-    view: 0, draft: null, identity: null, requests: new AbortController(), clientId: null, temporary: false };
+    view: 0, draft: null, identity: null, requests: new AbortController(), clientId: null, temporary: false,
+    projects: [], projectId: '', documents: [], libraryDocuments: [] };
 const mobile = matchMedia('(max-width: 800px)');
 const preferenceDefaults = { defaultDepth: 'quick', enterToSend: true, autoScroll: true, theme: 'system', textSize: 'medium',
     backgroundMotion: true, reducedMotion: false, replyNotifications: false, notificationPreview: false,
@@ -158,7 +162,7 @@ function renderHistory() {
 async function loadHistory() {
     const signal = state.requests.signal;
     try {
-        const list = await api('/conversations');
+        const list = await api('/conversations' + (state.projectId ? '?projectId=' + encodeURIComponent(state.projectId) : ''));
         if (signal.aborted) return;
         state.history = list;
         state.historyError = '';
@@ -201,7 +205,8 @@ function renderComposer() {
     $('message').readOnly = state.submitting;
     for (const control of document.querySelectorAll('#composer .shortcuts button, #composer input[name="research-depth"], #depth')) control.disabled = state.submitting;
     $('attach').disabled = state.submitting || (uiParental.enabled && !uiParental.pdfUploads);
-    $('attach').title = uiParental.enabled && !uiParental.pdfUploads ? 'PDF uploads are disabled in parental controls.' : 'Attach a PDF';
+    $('attach').title = uiParental.enabled && !uiParental.pdfUploads ? 'Document uploads are disabled in parental controls.' : 'Attach a PDF, Word, text, Markdown or CSV file';
+    $('open-documents').disabled = state.submitting || (uiParental.enabled && !uiParental.pdfUploads);
     for (const radio of document.querySelectorAll('[name="research-depth"]')) radio.checked = radio.value === $('depth').value;
     $('send').hidden = Boolean(state.run);
     $('send').disabled = busy;
@@ -218,8 +223,13 @@ function renderComposer() {
         chips.append(remove);
     }
     if (state.file) {
-        const remove = button('PDF · ' + state.file.name, () => { state.file = null; $('file').value = ''; renderComposer(); }, 'quiet', 'paperclip');
-        remove.setAttribute('aria-label', 'Remove PDF ' + state.file.name);
+        const remove = button('Document · ' + state.file.name, () => { state.file = null; $('file').value = ''; renderComposer(); }, 'quiet', 'paperclip');
+        remove.setAttribute('aria-label', 'Remove document ' + state.file.name);
+        chips.append(remove);
+    }
+    for (const doc of state.documents) {
+        const remove = button('Library · ' + doc.title, () => { state.documents = state.documents.filter(item => item.id !== doc.id); renderComposer(); }, 'quiet', 'file');
+        remove.setAttribute('aria-label', 'Stop using ' + doc.title);
         chips.append(remove);
     }
     chips.hidden = !chips.children.length;
@@ -230,6 +240,7 @@ function resetDraft() {
     state.mode = 'auto';
     state.filters = {};
     state.file = null;
+    state.documents = [];
     state.clientId = null;
 }
 function showFilters(mode, question) {
@@ -273,7 +284,7 @@ function sourceEvidence(report, reference) {
     if (details.length) target.append(element('p', details.join(' · ')));
     const parts = reference.passage ? [source.passages[reference.passage - 1]].filter(Boolean) : source.passages;
     for (const passage of parts) {
-        if (passage.page) target.append(element('p', 'Page ' + passage.page));
+        if (passageLabel(passage)) target.append(element('p', passageLabel(passage)));
         if (reference.quote) target.append(element('blockquote', reference.quote), element('p', 'Full passage'));
         target.append(element('blockquote', passage.text));
     }
@@ -413,7 +424,7 @@ function renderReport(wrapper, message, last = false) {
         for (const [index, source] of report.sources.entries()) {
             appendix.append(element('p', '[' + (index + 1) + '] ' + source.title + (source.url ? ' · ' + source.url : '')));
             for (const passage of source.passages) {
-                appendix.append(element('blockquote', (passage.page ? 'Page ' + passage.page + ' · ' : '') + passage.text));
+                appendix.append(element('blockquote', (passageLabel(passage) ? passageLabel(passage) + ' · ' : '') + passage.text));
             }
         }
         wrapper.append(appendix);
@@ -469,7 +480,8 @@ function messageNode(message, last = false) {
         else text.append(window.AtlasUI.renderMarkdown(message.text));
         body.append(text);
     }
-    if (message.attachment) body.append(element('p', 'PDF · ' + message.attachment, 'attachment'));
+    if (message.attachment) body.append(element('p', 'Document · ' + message.attachment, 'attachment'));
+    if (message.documents?.length) body.append(element('p', 'Library · ' + message.documents.map(doc => doc.title).join(' · '), 'attachment'));
     if (message.filters && Object.keys(message.filters).length) body.append(element('p', Object.values(message.filters).join(' · '), 'attachment'));
     renderReport(body, message, last);
     if (!user && message.report?.depth) {
@@ -482,6 +494,7 @@ function messageNode(message, last = false) {
         if (models.length) method.append(element('p', 'Models used: ' + models.join(', ')));
         method.append(element('p', (report.usage?.calls || 0) + ' model call(s)' + (report.sources?.length ?
             ' · ' + (report.usage?.searches || 0) + ' search(es) · ' + report.sources.length + ' saved source(s)' : '')));
+        if (report.usage?.gapQuery) method.append(element('p', 'Looked up a missing detail: ' + report.usage.gapQuery));
         if (report.verification?.note) method.append(element('p', report.verification.note));
         if (report.usage?.truncated) method.append(element('p', 'The answer reached its length limit. Ask Atlas to continue if needed.'));
         body.append(method);
@@ -509,7 +522,7 @@ function render({ replyId, animateSent = false } = {}) {
         if (prompt) recovery.append(button('Use this question again', () => {
             $('message').value = prompt.text || ''; state.filters = prompt.filters || {}; state.mode = prompt.mode || 'auto';
             state.clientId = null; renderComposer(); $('message').focus();
-            feedback(prompt.attachment ? 'Your question is ready. Reattach the PDF if the required passages are unavailable.' : 'Your question is ready. Send it when you want Atlas to try again.');
+            feedback(prompt.attachment ? 'Your question is ready. Reattach the document if the required passages are unavailable.' : 'Your question is ready. Send it when you want Atlas to try again.');
         }, 'quiet', 'refresh'));
         $('transcript').append(recovery);
     }
@@ -527,6 +540,7 @@ function render({ replyId, animateSent = false } = {}) {
     }
     renderHistory();
     renderComposer();
+    renderProjects();
 }
 function leaveView() {
     state.view++;
@@ -685,8 +699,8 @@ async function submit(refresh = '') {
     if (state.run || state.submitting) return;
     if (state.chat?.archived) { feedback('Restore this chat from Settings → Archived chats before sending another message.'); return; }
     const draft = { text: $('message').value.trim(), mode: state.mode, depth: $('depth').value,
-        depthRevision: depthPreference.revision, filters: state.filters, file: state.file, refresh, clientId: refresh ? crypto.randomUUID() : state.clientId || crypto.randomUUID() };
-    if (!draft.text && !draft.file && !refresh && !draft.filters.role && !draft.filters.product) {
+        depthRevision: depthPreference.revision, filters: state.filters, file: state.file, documents: state.documents, refresh, clientId: refresh ? crypto.randomUUID() : state.clientId || crypto.randomUUID() };
+    if (!draft.text && !draft.file && !draft.documents.length && !refresh && !draft.filters.role && !draft.filters.product) {
         feedback('Enter a message or add search details.');
         $('message').focus();
         return;
@@ -698,7 +712,7 @@ async function submit(refresh = '') {
     try {
         if (!state.chat) {
             const chat = await api('/conversations', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ temporary: state.temporary }) });
+                body: JSON.stringify({ temporary: state.temporary, ...(state.projectId && !state.temporary ? { projectId: state.projectId } : {}) }) });
             if (view !== state.view) return;
             state.chat = chat;
         }
@@ -707,6 +721,7 @@ async function submit(refresh = '') {
         form.append('timezone', Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
         form.append('filters', JSON.stringify(draft.filters));
         if (draft.file && !refresh) form.append('file', draft.file);
+        if (draft.documents.length && !refresh) form.append('documentIds', JSON.stringify(draft.documents.map(doc => doc.id)));
         const result = await api('/conversations/' + state.chat.id + '/messages', { method: 'POST', body: form });
         if (view !== state.view) return;
         state.submitting = false;
@@ -716,8 +731,8 @@ async function submit(refresh = '') {
             return;
         }
         state.draft = draft;
-        watch(result.run, view, refresh ? null : { role: 'user', text: draft.text || draft.filters.role || draft.filters.product || 'Summarize this PDF.',
-            filters: draft.filters, attachment: draft.file?.name });
+        watch(result.run, view, refresh ? null : { role: 'user', text: draft.text || draft.filters.role || draft.filters.product || (draft.file || draft.documents.length ? 'Summarize this document.' : ''),
+            filters: draft.filters, attachment: draft.file?.name, ...(draft.documents.length ? { documents: draft.documents } : {}) });
     } catch (error) {
         if (view !== state.view) return;
         state.submitting = false;
@@ -749,7 +764,7 @@ function exportMarkdown() {
         }
         for (const [index, source] of report.sources.entries()) {
             lines.push('', '[' + (index + 1) + '] ' + source.title + ' ' + source.url + ' (retrieved ' + dateLabel(source.checkedAt) + ')');
-            for (const passage of source.passages) lines.push('> ' + (passage.page ? 'Page ' + passage.page + ': ' : '') + passage.text);
+            for (const passage of source.passages) lines.push('> ' + (passageLabel(passage) ? passageLabel(passage) + ': ' : '') + passage.text);
         }
     }
     const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' }));
@@ -818,6 +833,8 @@ function applyProfile(user) {
         applyPreferences(cachedPreferences(identity));
         state.history = [];
         state.historyError = '';
+        state.projects = [];
+        state.projectId = '';
         $('history-search').value = '';
         newChat();
         loadHistory();
@@ -830,6 +847,7 @@ function applyProfile(user) {
     $('account-name').textContent = user?.name || 'Account';
     $('admin-link').hidden = !user?.isAdmin;
     window.AtlasAccount?.updateUser(user);
+    if (changed) loadProjects();
     if (changed && $('account-dialog').open) renderAccount();
 }
 async function initAccounts() {
@@ -1146,12 +1164,13 @@ $('attach').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', () => {
     const file = $('file').files[0];
     if (!file) return;
-    if (!/\.pdf$/i.test(file.name) || file.size > 5 * 1024 * 1024) {
+    if (!DOCUMENT_FILE.test(file.name) || file.size > 5 * 1024 * 1024) {
         $('file').value = '';
-        feedback('Choose a PDF under 5 MB.');
+        feedback('Choose a PDF, Word, text, Markdown or CSV file under 5 MB.');
         return;
     }
     state.file = file;
+    state.documents = [];
     state.clientId = null;
     feedback();
     renderComposer();
@@ -1224,6 +1243,167 @@ $('history-search').addEventListener('keydown', event => {
     }
 });
 $('new-chat').addEventListener('click', newChat);
+
+function activeProject() {
+    const id = state.chat ? state.chat.projectId : state.projectId;
+    return state.temporary ? null : state.projects.find(project => project.id === id) || null;
+}
+function projectOptions(select, empty) {
+    select.replaceChildren(new Option(empty, ''), ...state.projects.map(project => new Option(project.name, project.id)));
+}
+function renderProjects() {
+    const signedIn = Boolean(state.identity);
+    $('project-bar').hidden = !signedIn;
+    $('open-documents').hidden = !signedIn || state.temporary;
+    if (state.projectId && !state.projects.some(project => project.id === state.projectId)) state.projectId = '';
+    projectOptions($('project-filter'), 'All chats');
+    $('project-filter').value = state.projectId;
+    $('edit-project').hidden = !state.projectId;
+    $('new-project').disabled = state.projects.length >= 20;
+    const project = activeProject();
+    $('project-chip').hidden = !project;
+    $('project-chip').textContent = project ? project.name : '';
+    $('move-project-row').hidden = !signedIn || !state.chat || state.chat.temporary === true || !state.projects.length;
+    projectOptions($('move-project'), 'No project');
+    $('move-project').value = state.chat?.projectId || '';
+}
+async function loadProjects() {
+    const identity = state.identity;
+    if (!identity) { state.projects = []; renderProjects(); return; }
+    try {
+        const { projects } = await api('/projects');
+        if (identity === state.identity) state.projects = projects;
+    } catch { if (identity === state.identity) state.projects = []; }
+    renderProjects();
+}
+function openProject(project) {
+    const form = $('project-form');
+    form.dataset.id = project?.id || '';
+    form.elements.name.value = project?.name || '';
+    form.elements.instructions.value = project?.instructions || '';
+    $('project-dialog-title').textContent = project ? 'Edit project' : 'New project';
+    $('delete-project').hidden = !project;
+    $('project-status').textContent = '';
+    $('project-dialog').showModal();
+}
+$('project-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.currentTarget, id = form.dataset.id;
+    try {
+        const { project } = await api('/projects' + (id ? '/' + id : ''), { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: form.elements.name.value, instructions: form.elements.instructions.value }) });
+        $('project-dialog').close();
+        await loadProjects();
+        if (!id) { state.projectId = project.id; newChat(); }
+        loadHistory();
+        feedback(id ? 'Project saved.' : 'Project created. New chats here use its instructions.');
+    } catch (error) { $('project-status').textContent = error.message; }
+});
+$('delete-project').addEventListener('click', async () => {
+    const id = $('project-form').dataset.id;
+    if (!id || !window.confirm('Delete this project? Its chats and documents stay in your account.')) return;
+    try {
+        await api('/projects/' + id, { method: 'DELETE' });
+        $('project-dialog').close();
+        if (state.chat?.projectId === id) state.chat.projectId = null;
+        state.projectId = '';
+        await loadProjects();
+        loadHistory();
+    } catch (error) { $('project-status').textContent = error.message; }
+});
+$('project-filter').addEventListener('change', () => {
+    if (state.run || state.submitting) { $('project-filter').value = state.projectId; return; }
+    state.projectId = $('project-filter').value;
+    if (state.temporary) state.temporary = false;
+    newChat();
+    loadHistory();
+});
+$('new-project').addEventListener('click', () => openProject());
+$('edit-project').addEventListener('click', () => openProject(state.projects.find(project => project.id === state.projectId)));
+$('move-project').addEventListener('change', async () => {
+    if (!state.chat) return;
+    try {
+        const chat = await api('/conversations/' + state.chat.id + '/project', { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ projectId: $('move-project').value || null }) });
+        state.chat.projectId = chat.projectId;
+        renderProjects();
+        loadHistory();
+        feedback(chat.projectId ? 'Chat moved to ' + (activeProject()?.name || 'the project') + '.' : 'Chat removed from its project.');
+    } catch (error) { renderProjects(); explainError(error); }
+});
+
+function renderDocuments() {
+    const list = $('documents-list');
+    list.replaceChildren();
+    if (!state.libraryDocuments.length) list.append(element('p', 'No documents yet. Add a PDF, Word, text, Markdown or CSV file.', 'dialog-note'));
+    const chosen = new Set(state.documents.map(doc => doc.id));
+    for (const doc of state.libraryDocuments) {
+        const row = element('div', null, 'document-row');
+        const label = element('label');
+        const box = element('input');
+        box.type = 'checkbox'; box.value = doc.id; box.dataset.title = doc.title; box.checked = chosen.has(doc.id);
+        const info = element('span', null, 'document-info');
+        const project = state.projects.find(item => item.id === doc.projectId);
+        info.append(element('strong', doc.title), element('small', [typeName[doc.type] || doc.type, doc.sections + (doc.type === 'pdf' ? ' page(s)' : ' section(s)'), project?.name].filter(Boolean).join(' · ')));
+        label.append(box, info);
+        const remove = button('', () => deleteDocument(doc), 'icon', 'trash');
+        remove.setAttribute('aria-label', 'Delete ' + doc.title);
+        row.append(label, remove);
+        list.append(row);
+    }
+}
+async function loadDocuments() {
+    try {
+        state.libraryDocuments = (await api('/documents')).documents;
+        $('documents-status').textContent = '';
+    } catch (error) { $('documents-status').textContent = error.message; }
+    renderDocuments();
+}
+async function deleteDocument(doc) {
+    if (!window.confirm('Delete "' + doc.title + '" from your library? Answers that cited it keep their saved excerpts.')) return;
+    try {
+        await api('/documents/' + doc.id, { method: 'DELETE' });
+        state.documents = state.documents.filter(item => item.id !== doc.id);
+        state.libraryDocuments = state.libraryDocuments.filter(item => item.id !== doc.id);
+        renderDocuments();
+        renderComposer();
+    } catch (error) { $('documents-status').textContent = error.message; }
+}
+$('open-documents').addEventListener('click', () => {
+    state.libraryDocuments = [];
+    renderDocuments();
+    $('documents-status').textContent = 'Loading your documents…';
+    $('documents-dialog').showModal();
+    loadDocuments();
+});
+$('documents-use').addEventListener('click', () => {
+    const picked = [...$('documents-list').querySelectorAll('input:checked')].map(box => ({ id: box.value, title: box.dataset.title }));
+    if (picked.length > 3) { $('documents-status').textContent = 'Choose up to three documents.'; return; }
+    state.documents = picked;
+    if (picked.length) { state.file = null; $('file').value = ''; }
+    state.clientId = null;
+    $('documents-dialog').close();
+    renderComposer();
+    $('message').focus();
+});
+$('documents-upload').addEventListener('click', () => $('documents-file').click());
+$('documents-file').addEventListener('change', async () => {
+    const file = $('documents-file').files[0];
+    $('documents-file').value = '';
+    if (!file) return;
+    if (!DOCUMENT_FILE.test(file.name) || file.size > 5 * 1024 * 1024) { $('documents-status').textContent = 'Choose a PDF, Word, text, Markdown or CSV file under 5 MB.'; return; }
+    const form = new FormData();
+    form.append('file', file);
+    const project = activeProject();
+    if (project) form.append('projectId', project.id);
+    $('documents-status').textContent = 'Reading ' + file.name + '…';
+    try {
+        const { document: doc } = await api('/documents', { method: 'POST', body: form });
+        if (state.documents.length < 3 && !state.documents.some(item => item.id === doc.id)) state.documents = [...state.documents, { id: doc.id, title: doc.title }];
+        await loadDocuments();
+        $('documents-status').textContent = doc.title + ' was added.';
+    } catch (error) { $('documents-status').textContent = error.message; }
+});
 $('temporary').addEventListener('click', () => {
     if (state.run || state.submitting) return;
     state.temporary = !state.temporary;

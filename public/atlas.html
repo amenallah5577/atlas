@@ -6,11 +6,11 @@
     <meta name="color-scheme" content="light dark">
     <title>Atlas · EchoSphere</title>
     <link rel="icon" type="image/svg+xml" href="/atlas-mark.svg?v=echo-4">
-    <link rel="stylesheet" href="/atlas.css?v=intelligence-9">
-    <link rel="stylesheet" href="/atlas-account.css?v=intelligence-9">
-    <script defer src="/atlas-ui.js?v=intelligence-9"></script>
-    <script defer src="/atlas-account.js?v=intelligence-9"></script>
-    <script defer src="/atlas.js?v=intelligence-9"></script>
+    <link rel="stylesheet" href="/atlas.css?v=intelligence-10">
+    <link rel="stylesheet" href="/atlas-account.css?v=intelligence-10">
+    <script defer src="/atlas-ui.js?v=intelligence-10"></script>
+    <script defer src="/atlas-account.js?v=intelligence-10"></script>
+    <script defer src="/atlas.js?v=intelligence-10"></script>
 </head>
 <body>
     <a class="skip" href="#message">Skip to message</a>
@@ -26,6 +26,13 @@
             <span class="new-chat-label">New chat</span>
             <span class="new-chat-plus" data-icon="plus" aria-hidden="true"></span>
         </button>
+        <div class="project-bar" id="project-bar" hidden>
+            <span data-icon="layers" aria-hidden="true"></span>
+            <label class="sr-only" for="project-filter">Show chats from</label>
+            <select id="project-filter"><option value="">All chats</option></select>
+            <button class="icon" id="edit-project" type="button" aria-label="Edit project" title="Edit project" data-icon="sliders" hidden></button>
+            <button class="icon" id="new-project" type="button" aria-label="New project" title="New project" data-icon="plus"></button>
+        </div>
         <div class="history-search">
             <span data-icon="search" aria-hidden="true"></span>
             <input id="history-search" type="search" aria-label="Search conversation history" placeholder="Find a conversation…" autocomplete="off">
@@ -59,6 +66,7 @@
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/></svg>
                 </button>
                 <button class="header-atlas-mark logo-home" type="button" data-home data-icon="echo" aria-label="Atlas home" title="Atlas home"></button>
+                <span id="project-chip" class="project-chip" title="Project instructions apply to this chat" hidden></span>
             </div>
             <div class="top-actions">
                 <button class="quiet temporary-toggle" id="temporary" type="button" aria-pressed="false" title="Start a temporary chat"><span data-icon="shield" aria-hidden="true"></span><span>Temporary</span></button>
@@ -93,7 +101,8 @@
                 <textarea id="message" aria-label="Message Atlas" placeholder="Message Atlas…" rows="2" maxlength="2500"></textarea>
                 <div class="composer-tools">
                     <div class="shortcuts">
-                        <button type="button" id="attach" class="tool"><span data-icon="paperclip" aria-hidden="true"></span> Attach PDF</button>
+                        <button type="button" id="attach" class="tool"><span data-icon="paperclip" aria-hidden="true"></span> Attach file</button>
+                        <button type="button" id="open-documents" class="tool" hidden><span data-icon="file" aria-hidden="true"></span> Library</button>
                         <button type="button" class="tool" data-mode="jobs" aria-pressed="false"><span data-icon="briefcase" aria-hidden="true"></span> Jobs</button>
                         <button type="button" class="tool" data-mode="marketplace" aria-pressed="false"><span data-icon="shopping" aria-hidden="true"></span> Marketplace</button>
                         <fieldset class="depth-picker">
@@ -106,7 +115,7 @@
                     <button id="send" class="send" type="submit" aria-label="Send message" data-icon="arrow-up"></button>
                     <button id="stop" class="send" type="button" aria-label="Stop reply" data-icon="stop" hidden></button>
                 </div>
-                <input id="file" type="file" accept=".pdf,application/pdf" hidden>
+                <input id="file" type="file" accept=".pdf,.docx,.txt,.md,.csv" hidden>
             </form>
             <div id="feedback" class="feedback" role="status" aria-live="polite"></div>
             <p id="depth-description" class="mode-description" aria-live="polite">Quick · Faster answers and focused research.</p>
@@ -134,9 +143,30 @@
         <div class="action-list">
             <button class="quiet" type="button" id="export"><span data-icon="download" aria-hidden="true"></span> Download Markdown</button>
             <button class="quiet" type="button" id="print"><span data-icon="printer" aria-hidden="true"></span> Print or save as PDF</button>
+            <label class="move-project" id="move-project-row" hidden><span data-icon="layers" aria-hidden="true"></span><span>Project</span><select id="move-project"></select></label>
             <button class="quiet" type="button" id="archive"><span data-icon="archive" aria-hidden="true"></span> Archive chat</button>
             <button class="quiet danger" type="button" id="delete"><span data-icon="trash" aria-hidden="true"></span> Delete chat</button>
         </div>
+    </dialog>
+    <dialog id="project-dialog" class="sheet">
+        <form id="project-form">
+            <div class="dialog-heading"><h2 id="project-dialog-title">New project</h2><button class="icon" type="button" data-close aria-label="Close project" data-icon="x"></button></div>
+            <p class="dialog-note">Chats in a project share its instructions and documents. Atlas still checks every claim against sources.</p>
+            <div class="filter-fields project-fields">
+                <label>Name<input name="name" maxlength="80" required placeholder="Job search 2027"></label>
+                <label>Instructions<textarea name="instructions" maxlength="1500" rows="6" placeholder="I live in Tunis, prefer remote roles and answer in short bullet points."></textarea></label>
+            </div>
+            <p id="project-status" class="dialog-note" role="status"></p>
+            <div class="dialog-actions"><button class="quiet danger" type="button" id="delete-project" hidden><span data-icon="trash" aria-hidden="true"></span> Delete project</button><button class="primary" type="submit"><span data-icon="check" aria-hidden="true"></span> Save project</button></div>
+        </form>
+    </dialog>
+    <dialog id="documents-dialog" class="sheet">
+        <div class="dialog-heading"><h2>Your documents</h2><button class="icon" type="button" data-close aria-label="Close documents" data-icon="x"></button></div>
+        <p class="dialog-note">Choose up to three documents to ask about. Files you attach in signed-in chats are saved here too (up to 25).</p>
+        <div id="documents-list" class="documents-list"></div>
+        <p id="documents-status" class="dialog-note" role="status"></p>
+        <div class="dialog-actions"><button class="quiet" type="button" id="documents-upload"><span data-icon="plus" aria-hidden="true"></span> Add file</button><button class="primary" type="button" id="documents-use"><span data-icon="check" aria-hidden="true"></span> Use selected</button></div>
+        <input id="documents-file" type="file" accept=".pdf,.docx,.txt,.md,.csv" hidden>
     </dialog>
     <dialog id="account-dialog" class="sheet">
         <div class="dialog-heading"><h2 id="account-title">Sign in to Atlas</h2><button class="icon" type="button" data-close aria-label="Close account dialog" data-icon="x"></button></div>

@@ -22,11 +22,12 @@
 | Web research | Retrieve evidence, inspect supporting passages, and follow citations inside the answer. |
 | Jobs | Search vacancies and inspect sourced requirements, location, salary periods, and posting information when available. |
 | Marketplace | Research products and offers with explicit variants, currencies, availability, and delivery information when supported by sources. |
-| PDFs | Attach a text-readable PDF up to 5 MB and ask questions with page-referenced evidence. |
+| Documents | Attach a PDF, Word (.docx), text, Markdown or CSV file up to 5 MB and ask questions with page, section or row-range citations. Signed-in accounts keep up to 25 files in a reusable library. |
+| Projects | Group chats into projects with standing instructions (location, tone, goals) and their own documents. |
 | Follow-ups | Continue with server-owned conversation context and previously saved evidence. |
 | History and exports | Search, archive, restore, delete, download Markdown, or print conversations to PDF. |
 
-Jobs, Marketplace, and Attach PDF sit beside the composer. Contextual filters appear when relevant, and comparisons support up to three results.
+Jobs, Marketplace, Attach file and Library sit beside the composer. Contextual filters appear when relevant, and comparisons support up to three results.
 
 ### A calmer interface
 
@@ -161,7 +162,7 @@ npm run check
 npm run eval:check
 ```
 
-The current automated suite contains **147 tests** covering model routing, free quota handling, research review, passage relevance, bounded evidence repair, conversation context, evidence validation, PDF parsing, account isolation, OAuth callbacks and issuer validation, profile photos, preferences, session revocation, parental PIN controls, archives, exports, and deletion races.
+The current automated suite contains **162 tests** covering model routing, projects, the document library, gap-filling research, free quota handling, research review, passage relevance, bounded evidence repair, conversation context, evidence validation, PDF parsing, account isolation, OAuth callbacks and issuer validation, profile photos, preferences, session revocation, parental PIN controls, archives, exports, and deletion races.
 
 [GitHub Actions](https://github.com/amenallah5577/atlas/actions) runs installation, syntax checks, tests, and the evaluation dry run on pushes and pull requests. The [evaluation guide](eval/README.md) explains the fixed-source research benchmark. Fixture results do not establish live search accuracy or production readiness.
 
@@ -170,7 +171,7 @@ The current automated suite contains **147 tests** covering model routing, free 
 - Hosted deployments require MongoDB, HTTPS, stable secrets, owner provisioning, and the selected provider credentials. A GitHub push does not configure or deploy these services.
 - The public preview uses a Render Free service and MongoDB Atlas Free storage. Render can take about a minute to wake after inactivity. This service is deployed manually after the GitHub checks pass; see the [deployment guide](docs/deployment.md).
 - Use one Express process with the current in-memory research coordinator and cancellation state.
-- PDFs are processed in memory; saved answers retain relevant excerpts. Scanned PDFs need OCR before they can be meaningfully analyzed.
+- Guest uploads are processed in memory; signed-in uploads are stored in the account library (25 documents, 2 MB of extracted text each). Saved answers retain relevant excerpts. Scanned PDFs need OCR before they can be meaningfully analyzed.
 - Parental controls protect this account's browsing and upload settings with a PIN. The explicit-content text filter is limited, and separate parent/child account linking is not implemented.
 - Browser notifications require permission and an open Atlas tab. Email-based password recovery requires an additional recovery flow.
 - Atlas can make mistakes. Check the supporting sources and original listings before relying on an answer.

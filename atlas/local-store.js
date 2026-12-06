@@ -16,6 +16,11 @@ function createLocalStore(filename) {
     data.oauthAttempts ||= {};
     data.settings = { registrationEnabled: true, researchEnabled: true, ...data.settings };
     data.audit ||= [];
+    data.projects ||= {};
+    data.documents ||= {};
+    const projectView = project => project && { id: project._id, name: project.name, instructions: project.instructions || '', createdAt: project.createdAt, updatedAt: project.updatedAt };
+    const documentView = doc => doc && { id: doc.id, title: doc.title, type: doc.type, bytes: doc.bytes, projectId: doc.projectId || null, sections: doc.pages.length, createdAt: doc.createdAt };
+    const ownProject = (owner, id) => data.projects[id]?.owner === owner ? data.projects[id] : null;
     function change(operation) {
         const before = structuredClone(data);
         const temporary = file + '.' + randomUUID() + '.tmp';
@@ -59,10 +64,68 @@ function createLocalStore(filename) {
     return {
         ...localVerificationStore(() => data, change),
         ready() {},
-        async list(owner, archived = false) {
-            return Object.values(data.chats).filter(chat => owned(owner, chat._id) && (chat.archived === true) === archived)
+        async list(owner, archived = false, projectId) {
+            return Object.values(data.chats).filter(chat => owned(owner, chat._id) && (chat.archived === true) === archived && (!projectId || chat.projectId === projectId))
                 .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 60)
-                .map(chat => ({ _id: chat._id, title: chat.title, updatedAt: chat.updatedAt, archived: chat.archived === true }));
+                .map(chat => ({ _id: chat._id, title: chat.title, updatedAt: chat.updatedAt, archived: chat.archived === true, ...(chat.projectId ? { projectId: chat.projectId } : {}) }));
+        },
+        async listProjects(owner) {
+            return Object.values(data.projects).filter(project => project.owner === owner)
+                .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 20).map(project => structuredClone(projectView(project)));
+        },
+        async getProject(owner, id) { return structuredClone(projectView(ownProject(owner, id))); },
+        async createProject(owner, { name, instructions }) {
+            if (Object.values(data.projects).filter(project => project.owner === owner).length >= 20) return null;
+            return change(() => {
+                const now = new Date().toISOString(), id = randomUUID();
+                data.projects[id] = { _id: id, owner, name, instructions, createdAt: now, updatedAt: now };
+                return structuredClone(projectView(data.projects[id]));
+            });
+        },
+        async updateProject(owner, id, patch) {
+            if (!ownProject(owner, id)) return null;
+            return change(() => {
+                Object.assign(data.projects[id], patch, { updatedAt: new Date().toISOString() });
+                return structuredClone(projectView(data.projects[id]));
+            });
+        },
+        async deleteProject(owner, id) {
+            if (!ownProject(owner, id)) return false;
+            return change(() => {
+                delete data.projects[id];
+                for (const chat of Object.values(data.chats)) if (chat.owner === owner && chat.projectId === id) delete chat.projectId;
+                for (const doc of Object.values(data.documents)) if (doc.owner === owner && doc.projectId === id) delete doc.projectId;
+                return true;
+            });
+        },
+        async moveConversation(owner, id, projectId) {
+            if (!owned(owner, id)) return null;
+            return change(() => {
+                if (projectId) data.chats[id].projectId = projectId; else delete data.chats[id].projectId;
+                return structuredClone(data.chats[id]);
+            });
+        },
+        async saveDocument(owner, doc) {
+            const key = owner + '/' + doc.id;
+            if (!data.documents[key] && Object.values(data.documents).filter(item => item.owner === owner).length >= 25) return null;
+            return change(() => {
+                const { projectId, ...fields } = doc;
+                data.documents[key] = { ...data.documents[key], ...fields, owner, ...(projectId ? { projectId } : {}),
+                    createdAt: data.documents[key]?.createdAt || new Date().toISOString() };
+                return structuredClone(documentView(data.documents[key]));
+            });
+        },
+        async listDocuments(owner, projectId) {
+            return Object.values(data.documents).filter(doc => doc.owner === owner && (!projectId || doc.projectId === projectId))
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 25).map(doc => structuredClone(documentView(doc)));
+        },
+        async documentPages(owner, id) {
+            const doc = data.documents[owner + '/' + id];
+            return doc ? structuredClone({ ...documentView(doc), pages: doc.pages }) : null;
+        },
+        async deleteDocument(owner, id) {
+            if (!data.documents[owner + '/' + id]) return false;
+            return change(() => delete data.documents[owner + '/' + id]);
         },
         async get(owner, id) { return structuredClone(owned(owner, id)); },
         async create(owner, id) {
@@ -341,6 +404,8 @@ function createLocalStore(filename) {
             return change(() => {
                 delete data.users[userId];
                 for (const chat of chats) delete data.chats[chat._id];
+                for (const [id, project] of Object.entries(data.projects)) if (project.owner === owner) delete data.projects[id];
+                for (const [id, doc] of Object.entries(data.documents)) if (doc.owner === owner) delete data.documents[id];
                 for (const [hash, session] of Object.entries(data.sessions)) if (session.userId === userId) delete data.sessions[hash];
                 for (const [hash, attempt] of Object.entries(data.oauthAttempts)) if (attempt.userId === userId) delete data.oauthAttempts[hash];
                 for (const [key, pending] of Object.entries(data.emailVerifications || {})) if (pending.userId === userId || pending.email === user.email) delete data.emailVerifications[key];

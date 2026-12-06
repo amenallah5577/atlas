@@ -8,7 +8,7 @@ The current public preview is **[echosphere-atlas.onrender.com](https://echosphe
 
 Use a hosted MongoDB database, such as a MongoDB Atlas Free cluster, with an application database user and network access for the Render service. Keep the connection string, provider keys, and owner credentials out of Git. Do not upload the local development database or test accounts as deployment assets.
 
-Create the service from the repository's Render Blueprint. It selects the Free instance, Node.js 22, `npm ci --include=dev && npm run build && npm prune --omit=dev`, `npm start`, and `/healthz` for readiness. Enter the private values requested by Render:
+Create the service from the repository's Render Blueprint. It selects the Free instance, Node.js 22, `npm ci --omit=dev` (which also builds the interface), `npm start`, and `/healthz` for readiness. Enter the private values requested by Render:
 
 | Variable | Purpose |
 | --- | --- |
@@ -39,11 +39,9 @@ Library documents are stored in MongoDB with their extracted text: at most 25 do
 
 ## React interface build
 
-The chat interface is a React + Vite app in `web/`. `npm run build` compiles it into `dist/web` (ignored by Git). Express serves it at `/atlas` (and at `/` when `ATLAS_STANDALONE=true`) with `Cache-Control: no-cache`, and serves the fingerprinted files under `/app/assets/` as immutable for a year. Vite and React are development dependencies, so the build command installs them, builds, then prunes them again: `npm ci --include=dev && npm run build && npm prune --omit=dev`.
+The chat interface is a React + Vite app in `web/`. `npm run build` compiles it into `dist/web` (ignored by Git), and runs automatically after every `npm ci` or `npm install` through the `postinstall` script. Vite and React are regular dependencies for that reason, so the existing `npm ci --omit=dev` build command on Render produces the interface with no dashboard change. Express serves it at `/atlas` (and at `/` when `ATLAS_STANDALONE=true`) with `Cache-Control: no-cache`, and serves the fingerprinted files under `/app/assets/` as immutable for a year.
 
-If `dist/web` is missing (for example a service still using the old `npm ci --omit=dev` build command), `/atlas` falls back to the classic interface, so a deploy never shows a blank page. The classic interface also stays at `/atlas/classic` as a rollback until the redesign replaces it.
-
-**Existing manually created services:** the Blueprint's build command does not update a service created outside the Blueprint. In Render, open the service → **Settings → Build & Deploy → Build Command**, set it to the command above, save, then deploy. After the deploy, `/atlas` should load `/app/assets/index-….js`.
+If `dist/web` is missing, `/atlas` falls back to the classic interface, so a deploy never shows a blank page. The classic interface also stays at `/atlas/classic` as a rollback until the redesign replaces it. After a deploy, `/atlas` should load `/app/assets/index-….js`.
 
 ## Verify and update
 

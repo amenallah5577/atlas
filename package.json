@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "build": "vite build --config web/vite.config.mts",
+    "postinstall": "npm run build",
     "dev:web": "vite --config web/vite.config.mts",
     "check": "node --check server.js && node --check public/app.js && node --check public/atlas.js && node --check atlas/router.js && node --check atlas/research.js && node --check atlas/model-router.js && node --check lib/deployment.js && node --check scripts/atlas-owner.js && node --check scripts/atlas-model-check.js && node --check atlas/email-delivery.js && node --check atlas/email-verification.js && node --check atlas/email-verification-store.js && node --check public/atlas-ui.js && node --check atlas/memory.js && node --check atlas/temporary-store.js && node --check atlas/intelligence-context.js && node --check atlas/intelligence-schemas.js && node --check atlas/document-index.js && node --check atlas/calculation.js && node --check atlas/evidence-validation.js && node --check atlas/projects.js && node --check atlas/documents.js",
     "typecheck:web": "tsc -p web --noEmit",
@@ -28,6 +29,7 @@
   },
   "dependencies": {
     "@clerk/express": "^2.1.22",
+    "@vitejs/plugin-react": "^6.3.1",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
@@ -39,7 +41,10 @@
     "multer": "^2.1.1",
     "openid-client": "^6.8.9",
     "pdf-parse": "^2.4.5",
-    "sharp": "^0.35.5"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "^0.35.5",
+    "vite": "^8.4.1"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^8.0.0",
@@ -47,12 +52,8 @@
     "@testing-library/user-event": "^14.6.14",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
     "jsdom": "^31.0.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "typescript": "^6.0.3",
-    "vite": "^8.4.1",
     "vitest": "^5.1.2"
   }
 }

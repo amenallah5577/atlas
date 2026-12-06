@@ -19,7 +19,7 @@ export default defineConfig({
     },
     server: {
         port: 5173,
-        proxy: { '/api': 'http://127.0.0.1:3000', '/atlas-account.js': 'http://127.0.0.1:3000', '/atlas-mark.svg': 'http://127.0.0.1:3000', '/atlas/terms': 'http://127.0.0.1:3000' }
+        proxy: { '/api': 'http://127.0.0.1:3000', '/atlas-mark.svg': 'http://127.0.0.1:3000', '/atlas/terms': 'http://127.0.0.1:3000' }
     },
     test: {
         environment: 'jsdom',

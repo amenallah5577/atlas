@@ -10,7 +10,7 @@ import { feedback, setState, useApp, type Dialog } from '../../state/store';
 
 const failed = (error: unknown) => (error as Error).name === 'AbortError' ? null : (error as Error).message;
 
-function ProviderMark({ id }: { id: Provider['id'] }) {
+export function ProviderMark({ id }: { id: Provider['id'] }) {
     return <svg className="provider-mark" viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: providerMarks[id] }} />;
 }
 

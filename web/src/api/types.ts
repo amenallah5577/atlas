@@ -45,3 +45,7 @@ export interface Parental { enabled: boolean; webResearch: boolean; pdfUploads: 
 export const preferenceDefaults: Preferences = { defaultDepth: 'quick', enterToSend: true, autoScroll: true, theme: 'system', textSize: 'medium',
     backgroundMotion: true, reducedMotion: false, replyNotifications: false, notificationPreview: false, breakReminderMinutes: 0, confirmBeforeDelete: true };
 export const parentalDefaults: Parental = { enabled: false, webResearch: true, pdfUploads: true, contentFilter: false };
+export interface AccountSession { id: string; current?: boolean; createdAt?: string; expiresAt?: string }
+export interface AccountStorage { conversationCount?: number; archivedCount?: number; messageCount?: number; bytes?: number }
+export interface AccountData { user: User; preferences: Preferences; parental: Parental; sessions: AccountSession[]; storage: AccountStorage }
+export interface Memory { id: string; text: string }

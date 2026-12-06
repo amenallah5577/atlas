@@ -1,0 +1,57 @@
+/* App frame: sidebar + main column. */
+#root { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); height: 100vh; height: 100dvh; transition: grid-template-columns var(--base) var(--ease); }
+body.library-closed #root { grid-template-columns: 0 minmax(0, 1fr); }
+main { position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; height: 100%; background: var(--bg); }
+
+.topbar { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 12px 0 10px; }
+.top-left, .top-actions { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.top-left { flex: 1; }
+.header-atlas-mark { display: none; }
+body.library-closed .header-atlas-mark, body:not(.mobile-library-open) .header-atlas-mark.mobile-only { display: inline-flex; }
+.header-atlas-mark { width: 32px; height: 32px; padding: 0; border: 0; background: none; border-radius: var(--r-sm); }
+.header-atlas-mark .glyph { width: 24px; height: 24px; }
+@media (min-width: 801px) { body:not(.library-closed) #open-library { display: none; } }
+.project-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 240px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-full); color: var(--muted); font-size: .8rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-chip .glyph { width: 14px; height: 14px; }
+.temporary-toggle { color: var(--muted); }
+.temporary-toggle[aria-pressed="true"] { background: var(--tint); color: var(--tint-ink); }
+.temporary-toggle .glyph { width: 16px; height: 16px; }
+
+.viewport { overflow-y: auto; overscroll-behavior: contain; scroll-padding-bottom: 24px; }
+.content { width: min(var(--measure), 100% - 40px); margin: 0 auto; padding: 8px 0 32px; }
+
+/* Welcome */
+.welcome { display: flex; flex-direction: column; align-items: center; text-align: center; padding-top: clamp(48px, 14vh, 140px); animation: rise var(--base) var(--ease) both; }
+.welcome-mark { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 20px; padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow); }
+.welcome-mark .glyph { width: 30px; height: 30px; }
+.welcome h1 { font-size: 2rem; letter-spacing: -.03em; }
+.welcome > p { max-width: 440px; margin-top: 8px; color: var(--muted); }
+.examples { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: 100%; margin-top: 36px; }
+.examples button { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; row-gap: 2px; align-items: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); text-align: left; transition: border-color var(--fast) var(--ease), transform var(--fast) var(--ease), box-shadow var(--fast) var(--ease); }
+.examples button:hover { border-color: var(--line-strong); box-shadow: var(--shadow); transform: translateY(-1px); }
+.examples .glyph { grid-row: span 2; width: 18px; height: 18px; margin-top: 2px; color: var(--accent); }
+.examples strong { font-size: .92rem; font-weight: 600; }
+.examples small { color: var(--muted); font-size: .82rem; line-height: 1.45; }
+
+.backdrop { display: none; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes fade { from { opacity: 0; } }
+
+@media (max-width: 800px) {
+    #root, body.library-closed #root { grid-template-columns: minmax(0, 1fr); }
+    .header-atlas-mark { display: inline-flex; }
+    .topbar { padding: 0 8px; }
+    .temporary-toggle .label { display: none; }
+    .examples { grid-template-columns: 1fr; margin-top: 28px; }
+    .welcome { padding-top: 40px; }
+    .welcome h1 { font-size: 1.6rem; }
+    .backdrop:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 30; border: 0; background: rgb(0 0 0 / .4); animation: fade var(--base) var(--ease); }
+}
+
+@media print {
+    #root, main, .viewport, .content { display: block; height: auto; overflow: visible; color: black; background: white; }
+    .library, .topbar, .composer-area, .answer-tools, .followups, .compare-checkbox, .skip, .backdrop, dialog, .sources, .account-popover { display: none !important; }
+    .turn { break-inside: avoid; content-visibility: visible; }
+    .print-sources { display: block !important; overflow-wrap: anywhere; margin-top: 12px; }
+}

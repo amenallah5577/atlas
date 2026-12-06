@@ -157,21 +157,21 @@ test('shutdown cancels an active model request, releases its conversation lock, 
     assert.equal((await api('/conversations/' + chat.id)).data.run, null);
 });
 
-test('Atlas serves the built React app with immutable assets and falls back to the classic page', async () => {
+test('Atlas serves the built React app with immutable assets and an updating page while no build exists', async () => {
     const fs = require('node:fs');
     const os = require('node:os');
     const path = require('node:path');
     const { serveAtlasPages } = require('../lib/deployment');
-    const classicPage = path.resolve(__dirname, '..', 'public', 'atlas.html');
     const webDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-web-'));
     const app = express();
-    serveAtlasPages(app, { env: { ATLAS_STANDALONE: 'true' }, webDir, classicPage });
+    serveAtlasPages(app, { env: { ATLAS_STANDALONE: 'true' }, webDir });
     const server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
     const base = 'http://127.0.0.1:' + server.address().port;
     try {
         let response = await fetch(base + '/atlas');
-        assert.equal(response.headers.get('cache-control'), 'no-cache');
-        assert.ok((await response.text()).includes('/atlas.js?v='), 'classic page is served while no build exists');
+        assert.equal(response.status, 503);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        assert.ok((await response.text()).includes('Atlas is updating'), 'an updating page is served while no build exists');
 
         fs.mkdirSync(path.join(webDir, 'assets'));
         fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><title>Atlas · EchoSphere</title><div id="root"></div>');
@@ -181,8 +181,7 @@ test('Atlas serves the built React app with immutable assets and falls back to t
             assert.equal(response.headers.get('cache-control'), 'no-cache');
             assert.ok((await response.text()).includes('<div id="root">'), page + ' serves the built app');
         }
-        response = await fetch(base + '/atlas/classic');
-        assert.ok((await response.text()).includes('/atlas.js?v='), 'the classic page stays available as a rollback');
+        assert.equal((await fetch(base + '/atlas/classic')).status, 404, 'the classic interface is gone');
         response = await fetch(base + '/app/assets/index-abc123.js');
         assert.equal(response.status, 200);
         assert.match(response.headers.get('cache-control'), /max-age=31536000.*immutable/);

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import type { LibraryDocument } from '../../api/types';
-import { Icon } from '../../components/Icon';
+import { Icon, type IconName } from '../../components/Icon';
 import { IconButton, Modal } from '../../components/Modal';
 import { controls, DOCUMENT_FILE, kindName, MAX_UPLOAD, placeholders, typeName } from '../../lib/constants';
 import type { Depth } from '../../lib/depth';
@@ -10,6 +10,16 @@ import { busy, focusComposer, getState, setState, useApp, type Dialog } from '..
 
 const ACCEPT = '.pdf,.docx,.txt,.md,.csv';
 
+function Chip({ icon, label, removeLabel, onEdit, onRemove }: { icon: IconName; label: string; removeLabel: string; onEdit?: () => void; onRemove: () => void }) {
+    return (
+        <span className="chip">
+            <Icon name={icon} />
+            {onEdit ? <button type="button" className="chip-label" onClick={onEdit}>{label}</button> : <span className="chip-label">{label}</span>}
+            <button type="button" className="chip-remove" aria-label={removeLabel} title={removeLabel} onClick={onRemove}><Icon name="x" /></button>
+        </span>
+    );
+}
+
 function DraftChips() {
     const mode = useApp(state => state.mode);
     const filters = useApp(state => state.filters);
@@ -17,18 +27,15 @@ function DraftChips() {
     const documents = useApp(state => state.documents);
     const filterMode = mode === 'jobs' || mode === 'marketplace' ? mode : null;
     const summary = Object.values(filters).filter(Boolean).join(' · ');
-    if (!filterMode && !file && !documents.length) return <div id="draft-chips" className="draft-chips" hidden />;
+    if (!filterMode && !file && !documents.length) return null;
     return (
         <div id="draft-chips" className="draft-chips">
-            {filterMode && <>
-                <IconButton icon="sliders" label={kindName[filterMode] + (summary ? ' · ' + summary : ' · Edit filters')}
-                    onClick={() => setState({ dialog: { type: 'filters', mode: filterMode } })} />
-                <IconButton icon="x" aria-label="Clear research filters" onClick={() => setState({ mode: 'auto', filters: {} })} />
-            </>}
-            {file && <IconButton icon="paperclip" label={'Document · ' + file.name} aria-label={'Remove document ' + file.name} onClick={() => setState({ file: null })} />}
+            {filterMode && <Chip icon="sliders" label={kindName[filterMode] + (summary ? ' · ' + summary : ' · Edit filters')} removeLabel="Clear research filters"
+                onEdit={() => setState({ dialog: { type: 'filters', mode: filterMode } })} onRemove={() => setState({ mode: 'auto', filters: {} })} />}
+            {file && <Chip icon="paperclip" label={'Document · ' + file.name} removeLabel={'Remove document ' + file.name} onRemove={() => setState({ file: null })} />}
             {documents.map(doc => (
-                <IconButton key={doc.id} icon="file" label={'Library · ' + doc.title} aria-label={'Stop using ' + doc.title}
-                    onClick={() => setState(current => ({ documents: current.documents.filter(item => item.id !== doc.id) }))} />
+                <Chip key={doc.id} icon="file" label={'Library · ' + doc.title} removeLabel={'Stop using ' + doc.title}
+                    onRemove={() => setState(current => ({ documents: current.documents.filter(item => item.id !== doc.id) }))} />
             ))}
         </div>
     );
@@ -52,14 +59,22 @@ export function Composer() {
     const [stopping, setStopping] = useState(false);
     useEffect(() => { if (focusTick) message.current?.focus(); }, [focusTick]);
     useEffect(() => { if (!running) setStopping(false); }, [running]);
+    // Grow with the text up to the CSS max-height, then scroll.
+    useLayoutEffect(() => {
+        const field = message.current;
+        if (!field) return;
+        field.style.height = 'auto';
+        field.style.height = field.scrollHeight + 'px';
+    }, [text]);
     const choose = (value: Depth) => depthPreference.choose(value);
     const onSubmit = (event: FormEvent) => { event.preventDefault(); submit(); };
+    const attachTitle = uploadsLocked ? 'Document uploads are disabled in parental controls.' : 'Attach a PDF, Word, text, Markdown or CSV file';
     return (
         <div className="composer-area">
-            <p id="temporary-notice" className="temporary-notice" hidden={!temporary}>Temporary chat · Not saved · Memory off. Ends when you close it or after 30 minutes of inactivity.</p>
+            <p id="temporary-notice" className="temporary-notice" hidden={!temporary}><Icon name="shield" />Temporary chat · Not saved · Memory off. Ends when you close it or after 30 minutes of inactivity.</p>
             <form id="composer" className="composer" onSubmit={onSubmit}>
                 <DraftChips />
-                <textarea id="message" ref={message} aria-label="Message Atlas" placeholder="Message Atlas…" rows={2} maxLength={2500}
+                <textarea id="message" ref={message} aria-label="Message Atlas" placeholder="Message Atlas…" rows={1} maxLength={2500}
                     value={text} readOnly={submitting}
                     onChange={event => setState({ text: event.target.value, clientId: null })}
                     onKeyDown={event => {
@@ -67,15 +82,16 @@ export function Composer() {
                     }} />
                 <div className="composer-tools">
                     <div className="shortcuts">
-                        <button type="button" id="attach" className="tool" disabled={submitting || uploadsLocked}
-                            title={uploadsLocked ? 'Document uploads are disabled in parental controls.' : 'Attach a PDF, Word, text, Markdown or CSV file'}
-                            onClick={() => fileInput.current?.click()}><span data-icon="paperclip" aria-hidden="true"><Icon name="paperclip" /></span> Attach file</button>
-                        <button type="button" id="open-documents" className="tool" hidden={!signedIn || temporary} disabled={submitting || uploadsLocked}
-                            onClick={() => setState({ dialog: { type: 'documents' } })}><span data-icon="file" aria-hidden="true"><Icon name="file" /></span> Library</button>
+                        <button type="button" id="attach" className="tool icon-only" aria-label="Attach file" title={attachTitle} disabled={submitting || uploadsLocked}
+                            onClick={() => fileInput.current?.click()}><Icon name="paperclip" /></button>
+                        <button type="button" id="open-documents" className="tool icon-only" aria-label="Library" title="Choose documents from your library" hidden={!signedIn || temporary}
+                            disabled={submitting || uploadsLocked} onClick={() => setState({ dialog: { type: 'documents' } })}><Icon name="library" /></button>
+                        <span className="tools-divider" aria-hidden="true" />
                         {(['jobs', 'marketplace'] as const).map(value => (
                             <button key={value} type="button" className="tool" data-mode={value} aria-pressed={mode === value} disabled={submitting}
+                                title={value === 'jobs' ? 'Search job listings' : 'Compare products and offers'}
                                 onClick={() => setState({ dialog: { type: 'filters', mode: value } })}>
-                                <span data-icon={value === 'jobs' ? 'briefcase' : 'shopping'} aria-hidden="true"><Icon name={value === 'jobs' ? 'briefcase' : 'shopping'} /></span> {kindName[value]}
+                                <Icon name={value === 'jobs' ? 'briefcase' : 'shopping'} /><span className="label">{kindName[value]}</span>
                             </button>
                         ))}
                         <fieldset className="depth-picker">
@@ -85,13 +101,13 @@ export function Composer() {
                                 <label key={value} title={title}>
                                     <input type="radio" name="research-depth" value={value} checked={depth === value} disabled={submitting}
                                         onChange={() => choose(value)} onClick={() => choose(value)} />
-                                    <span data-icon={glyph} aria-hidden="true"><Icon name={glyph} /></span><span>{label}</span>
+                                    <Icon name={glyph} /><span>{label}</span>
                                 </label>
                             ))}
                         </fieldset>
                     </div>
-                    <button id="send" className="send" type="submit" aria-label="Send message" hidden={running} disabled={isBusy}><Icon name="arrow-up" /></button>
-                    <button id="stop" className="send" type="button" aria-label="Stop reply" hidden={!running} disabled={stopping}
+                    <button id="send" className="send" type="submit" aria-label="Send message" title="Send" hidden={running} disabled={isBusy}><Icon name="arrow-up" /></button>
+                    <button id="stop" className="send" type="button" aria-label="Stop reply" title="Stop" hidden={!running} disabled={stopping}
                         onClick={() => { setStopping(true); stopRun(); }}><Icon name="stop" /></button>
                 </div>
                 <input id="file" ref={fileInput} type="file" accept={ACCEPT} hidden onChange={event => {
@@ -100,10 +116,11 @@ export function Composer() {
                 }} />
             </form>
             <div id="feedback" className="feedback" role="status" aria-live="polite">{feedbackText}</div>
-            <p id="depth-description" className="mode-description" aria-live="polite">
-                {depth === 'detailed' ? 'Detailed · Stronger reasoning, more context, and an extra evidence review for research.' : 'Quick · Faster answers and focused research.'}
-            </p>
-            <p className="composer-note">Atlas can make mistakes. Check sources for important decisions.</p>
+            <div className="composer-meta">
+                <span id="depth-description" aria-live="polite">{depth === 'detailed' ? 'Detailed · Stronger reasoning, more context, and an extra evidence review for research.' : 'Quick · Faster answers and focused research.'}</span>
+                <span aria-hidden="true">·</span>
+                <span>Atlas can make mistakes. Check sources for important decisions.</span>
+            </div>
         </div>
     );
 }

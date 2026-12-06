@@ -14,6 +14,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run typecheck:web
+      - run: npm run budget
       - run: npm run test:web
       - run: npm test
       - run: npm run eval:check

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Icon } from '../../components/Icon';
 import { IconButton, Modal } from '../../components/Modal';
-import { dateLabel } from '../../lib/constants';
+import { groupHistory } from '../../lib/history';
 import { activeProject, archiveChat, deleteChat, deleteProject, goHome, moveChat, newChat, openChat, saveProject, selectProject, setLibrary } from '../../state/actions';
 import { setState, useApp, type Dialog } from '../../state/store';
 import { exportMarkdown, printChat } from '../export/export';
@@ -24,14 +24,15 @@ function History() {
                 {!matches.length && (
                     <div className="history-empty"><Icon name={query ? 'search' : 'chat'} /><p>{historyError || (query ? 'No conversations found.' : 'A fresh start. Your chats will appear here.')}</p></div>
                 )}
-                {matches.map(chat => (
-                    <button key={chat.id} type="button" className="history-item" title={chat.title} aria-current={chat.id === current ? 'true' : undefined} onClick={() => openChat(chat.id)}>
-                        <Icon name="chat" />
-                        <span className="history-item-details">
-                            <span className="history-item-title">{chat.title}</span>
-                            {chat.updatedAt && <span className="history-item-date">{dateLabel(chat.updatedAt)}</span>}
-                        </span>
-                    </button>
+                {groupHistory(matches).map(group => (
+                    <section key={group.label} aria-label={group.label}>
+                        <h3 className="history-group">{group.label}</h3>
+                        {group.chats.map(chat => (
+                            <button key={chat.id} type="button" className="history-item" title={chat.title} aria-current={chat.id === current ? 'true' : undefined} onClick={() => openChat(chat.id)}>
+                                <span className="history-item-title">{chat.title}</span>
+                            </button>
+                        ))}
+                    </section>
                 ))}
             </div>
         </>
@@ -45,7 +46,7 @@ function ProjectBar() {
     if (!signedIn) return null;
     return (
         <div className="project-bar" id="project-bar">
-            <span data-icon="layers" aria-hidden="true"><Icon name="layers" /></span>
+            <Icon name="layers" />
             <label className="sr-only" htmlFor="project-filter">Show chats from</label>
             <select id="project-filter" value={projectId} onChange={event => selectProject(event.target.value)}>
                 <option value="">All chats</option>
@@ -67,25 +68,25 @@ export function Sidebar() {
         <aside className="library" id="library" aria-label="Conversation history" inert={!open}>
             <div className="brand">
                 <button className="mark logo-home" type="button" aria-label="Atlas home" title="Atlas home" onClick={goHome}><Icon name="echo" /></button>
-                <div><strong>Atlas</strong><span>BY ECHOSPHERE</span></div>
-                <IconButton icon="chevron-left" className="icon desktop-close" id="hide-library" aria-label="Hide conversation history" onClick={() => setLibrary(false)} />
+                <strong>Atlas</strong>
+                <IconButton icon="panel" className="icon desktop-close" id="hide-library" aria-label="Hide conversation history" title="Hide sidebar" onClick={() => setLibrary(false)} />
                 <IconButton icon="x" className="icon mobile-close" id="close-library" aria-label="Close conversation history" onClick={() => setLibrary(false)} />
             </div>
             <button id="new-chat" className="new-chat" type="button" onClick={newChat}>
-                <span className="new-chat-icon" data-icon="compose" aria-hidden="true"><Icon name="compose" /></span>
+                <Icon name="compose" />
                 <span className="new-chat-label">New chat</span>
-                <span className="new-chat-plus" data-icon="plus" aria-hidden="true"><Icon name="plus" /></span>
+                <kbd aria-hidden="true">{/Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd>
             </button>
-            <ProjectBar />
             <div className="history-search">
-                <span data-icon="search" aria-hidden="true"><Icon name="search" /></span>
+                <Icon name="search" />
                 <input id="history-search" type="search" aria-label="Search conversation history" placeholder="Find a conversation…" autoComplete="off"
                     value={query} onChange={event => setState({ historyQuery: event.target.value })}
                     onKeyDown={event => { if (event.key === 'Escape' && query) { event.preventDefault(); event.stopPropagation(); setState({ historyQuery: '' }); } }} />
                 {query && <IconButton icon="x" className="icon" id="clear-history-search" aria-label="Clear chat search"
                     onClick={() => { setState({ historyQuery: '' }); document.getElementById('history-search')?.focus(); }} />}
             </div>
-            <h2 className="small-heading">YOUR CHATS</h2>
+            <ProjectBar />
+            <h2 className="sr-only">Your chats</h2>
             <History />
         </aside>
     );
@@ -139,7 +140,7 @@ export function ActionsDialog() {
                 <IconButton icon="printer" label=" Print or save as PDF" id="print" onClick={() => { close(); requestAnimationFrame(printChat); }} />
                 {signedIn && !chat.temporary && projects.length > 0 && (
                     <label className="move-project" id="move-project-row">
-                        <span data-icon="layers" aria-hidden="true"><Icon name="layers" /></span><span>Project</span>
+                        <Icon name="layers" /><span>Project</span>
                         <select id="move-project" value={chat.projectId || ''} onChange={event => moveChat(event.target.value)}>
                             <option value="">No project</option>
                             {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
@@ -155,5 +156,5 @@ export function ActionsDialog() {
 
 export function ProjectChip() {
     const project = useApp(state => activeProject(state));
-    return project ? <span id="project-chip" className="project-chip" title="Project instructions apply to this chat">{project.name}</span> : null;
+    return project ? <span id="project-chip" className="project-chip" title="Project instructions apply to this chat"><Icon name="layers" />{project.name}</span> : null;
 }

@@ -1,9 +1,8 @@
 import { api, explain, resetRequests, type ApiError } from '../api/client';
 import { parentalDefaults, preferenceDefaults, type Parental, type Preferences, type User } from '../api/types';
-import { iconPaths } from '../components/icon-paths';
-import { providerMarks } from '../components/provider-marks';
 import { depthPreference } from './depth';
-import { closeTemporaryChat, loadHistory, loadProjects, newChat, openChat, showError } from './actions';
+import { closeTemporaryChat, loadHistory, loadProjects, newChat, showError } from './actions';
+import { resetAccount } from './settings';
 import { feedback, getState, setState } from './store';
 
 export interface Provider { id: 'google' | 'github' | 'microsoft'; name: string; enabled: boolean }
@@ -25,21 +24,6 @@ export const oauthErrors: Record<string, string> = {
     link_expired: 'Please sign in again before connecting another sign-in method.',
     unavailable: 'This sign-in option is currently unavailable.'
 };
-
-// The settings panel (public/atlas-account.js) is mounted unchanged until the redesign; it expects DOM nodes from these helpers.
-interface AtlasAccount { init(hooks: object): void; updateUser(user: User | null): void; open(section?: string): void; close(): void }
-declare global { interface Window { AtlasAccount?: AtlasAccount } }
-function svg(markup: string, className: string, viewBox = '0 0 24 24', stroke = true) {
-    const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    const attributes: Record<string, string> = stroke ? { viewBox, fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }
-        : { viewBox, 'aria-hidden': 'true' };
-    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-    node.classList.add(className);
-    node.innerHTML = markup; // Constant markup from the icon tables only.
-    return node;
-}
-const domIcon = (name: string) => svg(iconPaths[name] || iconPaths.chat, 'glyph', name === 'echo' ? '0 0 32 32' : '0 0 24 24');
-const domProviderIcon = (id: string) => svg(providerMarks[id as Provider['id']], 'provider-mark', '0 0 24 24', false);
 
 export function announceAccountChange() {
     try { localStorage.setItem('atlas-account-change', String(Date.now())); } catch { /* Same-tab sign-in remains available. */ }
@@ -99,7 +83,7 @@ export function applyProfile(user: User | null) {
         loadHistory();
     }
     setState({ user });
-    window.AtlasAccount?.updateUser(user);
+    if (changed) resetAccount(Boolean(user));
     if (changed) {
         loadProjects();
         const dialog = getState().dialog;
@@ -173,39 +157,6 @@ export async function initializeAccountAccess() {
         openAccount(getState().user ? 'signed-in' : reason === 'terms_required' ? 'signup' : 'signin', message);
         feedback(message);
     }
-}
-
-let settingsLoaded: Promise<void> | null = null;
-/** Loads the classic settings panel once the header's #account trigger exists. */
-export function mountSettings() {
-    settingsLoaded ||= new Promise<void>((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = '/atlas-account.js?v=react-1';
-        script.onload = () => resolve();
-        script.onerror = () => { settingsLoaded = null; reject(new Error('Settings could not be loaded.')); };
-        document.head.append(script);
-    }).then(() => {
-        window.AtlasAccount?.init({
-            api, icon: domIcon, providerIcon: domProviderIcon, getProviders: () => authProviders,
-            profileChanged: (user: User) => { applyProfile(user); announceAccountChange(); },
-            preferencesChanged: applyPreferences,
-            parentalChanged: applyParental,
-            historyChanged: async (options?: { deletedAll?: boolean }) => {
-                const { chat } = getState();
-                if (options?.deletedAll) newChat();
-                else if (chat) {
-                    const current = await api('/conversations/' + chat.id).catch(() => null);
-                    if (!current) newChat(); else setState({ chat: current });
-                }
-                await loadHistory();
-            },
-            openConversation: openChat,
-            signedOut: () => { applyProfile(null); announceAccountChange(); },
-            feedback
-        });
-        window.AtlasAccount?.updateUser(getState().user);
-    });
-    return settingsLoaded;
 }
 
 export function startBreakReminder() {

@@ -51,3 +51,6 @@ services:
         sync: false
       - key: ATLAS_INTELLIGENCE_V2
         value: "true"
+      # Concurrent replies across all users; keeps document parsing within the Free instance memory.
+      - key: ATLAS_MAX_ACTIVE
+        value: "2"

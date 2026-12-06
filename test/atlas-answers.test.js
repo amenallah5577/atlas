@@ -140,3 +140,47 @@ test('run events stream progress to the owner, end with the final status, and su
     const regenerated = (await message('', { refresh: hello })).body.run;
     assert.equal((await finished(regenerated)).report.kind, 'chat');
 });
+
+function detailedClients({ missing = [], reviewSeen = [] } = {}) {
+    const queries = [];
+    const calls = [];
+    return { queries, calls, clients: {
+        async search(query) {
+            queries.push(query);
+            const n = queries.length;
+            const text = n === 3 ? 'Nvidia was founded in April 1993 by Jensen Huang, Chris Malachowsky and Curtis Priem in California.' : ceo;
+            return [{ url: 'https://source' + n + '.example.org/nvidia', title: 'Source ' + n, raw_content: text }];
+        },
+        async complete(messages, structured, signal, options) {
+            calls.push(options.purpose);
+            if (options.purpose === 'plan') return { content: JSON.stringify({ queries: ['Nvidia chief executive', 'Nvidia leadership official profile', 'Nvidia leadership history alternatives'] }), tokens: 3 };
+            if (options.purpose === 'review') reviewSeen.push(messages.map(message => message.content).join(' '));
+            return { content: JSON.stringify({ answer: [{ text: 'Jensen Huang has been chief executive officer of Nvidia since 1993.', cites }],
+                followUps: [], findings: [], listings: [], assessments: [], missing: options.purpose === 'answer' ? missing : [] }), tokens: 5 };
+        }
+    } };
+}
+
+test('detailed research spends its last search on the gap the first answer reports, before the review', async () => {
+    const reviewSeen = [];
+    const { queries, calls, clients } = detailedClients({ missing: ['Nvidia founding year and founders'], reviewSeen });
+    const report = await research({ kind: 'research', input: { text: 'Who leads Nvidia and when was it founded?', depth: 'detailed', filters: {} }, context: [],
+        signal: new AbortController().signal, clients });
+    assert.deepEqual(calls, ['plan', 'answer', 'review']);
+    assert.equal(queries.length, 3);
+    assert.match(queries[2], /Nvidia founding year and founders/);
+    assert.equal(report.usage.gapQuery, 'Nvidia founding year and founders');
+    assert.ok(reviewSeen[0].includes('Curtis Priem'), 'the review pass sees the gap-filling source');
+    assert.equal(report.missing, undefined);
+    assert.equal(report.verification.status, 'reviewed');
+});
+
+test('without a reported gap the last search uses the third planned angle', async () => {
+    const { queries, calls, clients } = detailedClients();
+    const report = await research({ kind: 'research', input: { text: 'Who leads Nvidia?', depth: 'detailed', filters: {} }, context: [],
+        signal: new AbortController().signal, clients });
+    assert.deepEqual(calls, ['plan', 'answer', 'review']);
+    assert.equal(queries.length, 3);
+    assert.match(queries[2], /Nvidia leadership history alternatives/);
+    assert.equal(report.usage.gapQuery, undefined);
+});

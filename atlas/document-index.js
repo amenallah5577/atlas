@@ -10,7 +10,7 @@ function rememberDocument(owner, conversation, file, pages, now = Date.now()) {
     if (!owner || !conversation) return '';
     prune(now);
     const id = createHash('sha256').update(file.buffer).digest('hex').slice(0, 32);
-    const stored = pages.map(page => ({ num: page.num, text: String(page.text).slice(0, 100_000) }));
+    const stored = pages.map(page => ({ num: page.num, ...(page.label ? { label: page.label } : {}), text: String(page.text).slice(0, 100_000) }));
     const bytes = Buffer.byteLength(JSON.stringify(stored));
     if (bytes > MAX_BYTES) return '';
     while (documents.size >= MAX_DOCUMENTS || [...documents.values()].reduce((sum, record) => sum + record.bytes, 0) + bytes > MAX_BYTES) {

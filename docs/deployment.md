@@ -31,10 +31,16 @@ node scripts/atlas-owner.js --env-file=.env.production --access-file=.atlas-data
 
 The generated password is saved privately in the specified ignored file. Put the resulting `ATLAS_OWNER_ID` in Render's environment settings. Sign in on the deployed site, change the generated password, and open `/atlas/admin`. Do not run the optional local-data import unless intentionally migrating those records.
 
+## Projects, documents and search cache
+
+These features need no new secrets or environment variables. `npm ci --omit=dev` installs the `mammoth` Word parser with the other dependencies. On the first start after updating, Atlas creates the `atlasprojects`, `atlasdocuments` and `atlassearchcaches` collections and their indexes (including a TTL index that expires cached Tavily results), so the deploy may take a few seconds longer.
+
+Library documents are stored in MongoDB with their extracted text: at most 25 documents per account and 2 MB of text each, so one very active account can use up to about 50 MB. The MongoDB Atlas Free tier holds 512 MB in total; watch its storage graph as accounts grow and ask users to delete old documents (or lower the limits in `atlas/store.js`) before it fills. Guest uploads are never stored. `ATLAS_MAX_ACTIVE=2` limits concurrent replies, which also bounds memory used for parsing 5 MB uploads on the Free instance.
+
 ## Verify and update
 
 Startup waits for the database and indexes before accepting requests. `/healthz` pings MongoDB without using model or search quota, and returns `503` while storage is unavailable or the server is draining. Shutdown cancels active research, saves available results, and then closes database connections. A cancelled draft can be retried; a deployment does not resume an unfinished model request.
 
-After deployment, verify HTTPS, account creation and login, a Quick reply, a Detailed reply, a small sourced research request, restoration of a saved conversation, account isolation, and denial of unauthenticated admin access. The Blueprint deploys future commits after GitHub checks pass. Keep provider keys in host environment settings; they are never part of the GitHub push.
+After deployment, verify HTTPS, account creation and login, a Quick reply, a Detailed reply, a small sourced research request, a Detailed research request (the answer method panel may show a looked-up missing detail), creating a project with instructions, attaching a Word or Markdown file and asking about it again from a new chat through the Library, restoration of a saved conversation, account isolation, and denial of unauthenticated admin access. The Blueprint deploys future commits after GitHub checks pass. Keep provider keys in host environment settings; they are never part of the GitHub push.
 
 Render Free instances sleep after inactivity and can take about a minute to wake. They share the workspace's free-hour allowance. This is suitable for the current personal preview; the Free instance does not provide continuous uptime or persistent local disk. MongoDB remains the source of saved account data. No paid service or provider fallback is required by this configuration.

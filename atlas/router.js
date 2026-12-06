@@ -9,6 +9,9 @@ const { enforceControls, explicitContent } = require('./account-controls');
 const { profileFor, conversationContext } = require('./model-router');
 const { createMemoryRouter, relevantMemories } = require('./memory');
 const { createTemporaryStore } = require('./temporary-store');
+const { createProjectRouter } = require('./projects');
+const { createLibraryRouter, checkUpload, DOCUMENT_ID } = require('./documents');
+const { documentRequest } = require('./intelligence-context');
 const { AtlasError, LIMITS, clean, intent, canReuseEvidence, providerClients, research } = require('./research');
 
 const MODE = new Set(['auto', 'chat', 'jobs', 'marketplace', 'research', 'pdf']);
@@ -44,15 +47,23 @@ function normalizeInput(body, file) {
     const filters = Object.fromEntries(FILTERS.map(key => [key, clean(data?.[key], 160)]).filter(([, value]) => value));
     const raw = typeof body.text === 'string' ? body.text.trim() : '';
     if (raw.length > 2500) throw new AtlasError(400, 'Keep your message under 2,500 characters.');
-    const text = raw || filters.role || filters.product || (file ? 'Summarize this PDF.' : '');
+    let documentIds = body.documentIds || [];
+    if (typeof documentIds === 'string') {
+        try { documentIds = JSON.parse(documentIds); } catch { throw new AtlasError(400, 'Invalid document selection.'); }
+    }
+    if (!Array.isArray(documentIds) || documentIds.length > 3 || documentIds.some(id => typeof id !== 'string' || !DOCUMENT_ID.test(id))) {
+        throw new AtlasError(400, 'Choose up to three documents from your library.');
+    }
+    documentIds = [...new Set(documentIds)];
+    const text = raw || filters.role || filters.product || (file || documentIds.length ? 'Summarize this document.' : '');
     const refresh = typeof body.refresh === 'string' && ID.test(body.refresh) ? body.refresh : '';
-    if (!text && !refresh) throw new AtlasError(400, 'Enter a message or attach a PDF.');
+    if (!text && !refresh) throw new AtlasError(400, 'Enter a message or attach a document.');
     if (!ID.test(body.clientId || '')) throw new AtlasError(400, 'Invalid message ID.');
     let timezone = 'UTC';
     if (typeof body.timezone === 'string' && body.timezone.length <= 100) {
         try { timezone = new Intl.DateTimeFormat('en', { timeZone: body.timezone }).resolvedOptions().timeZone; } catch { throw new AtlasError(400, 'Choose a valid timezone.'); }
     }
-    return { text, mode, depth, filters, clientId: body.clientId, refresh, timezone };
+    return { text, mode, depth, filters, clientId: body.clientId, refresh, timezone, documentIds };
 }
 
 function createAtlasRouter({ profileMiddleware, env = process.env, store = createStore(env), clients = providerClients({ env, store }), authProviders, emailDelivery, verificationClock } = {}) {
@@ -159,6 +170,9 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
     });
     router.use('/auth', accounts.router);
     router.use('/account/memories', createMemoryRouter({ store }));
+    router.use('/projects', createProjectRouter({ store }));
+    router.use('/documents', createLibraryRouter({ store, AtlasError,
+        enforceUpload: req => enforceControls({ user: req.account, input: { text: '', filters: {} }, kind: 'pdf', hasFile: true }) }));
     router.use('/account', accounts.settingsRouter);
     router.use('/admin', createAdministration({ store, accounts, env }));
 
@@ -171,25 +185,51 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
         if (!chat) throw new AtlasError(404, 'Conversation not found.');
         return chat;
     }
-    const present = chat => ({ id: chat._id, title: chat.title, messages: chat.messages, updatedAt: chat.updatedAt, archived: chat.archived === true, temporary: chat.temporary === true, ...(chat.lastRun ? { lastRun: chat.lastRun } : {}) });
+    const present = chat => ({ id: chat._id, title: chat.title, messages: chat.messages, updatedAt: chat.updatedAt, archived: chat.archived === true, temporary: chat.temporary === true,
+        projectId: chat.projectId || null, ...(chat.lastRun ? { lastRun: chat.lastRun } : {}) });
+    async function ownedProject(req, value) {
+        if (value === undefined || value === null || value === '') return null;
+        if (typeof value !== 'string' || !ID.test(value)) throw new AtlasError(400, 'Choose a valid project.');
+        if (!req.account || !store.getProject) throw new AtlasError(401, 'Sign in to use projects.');
+        const project = await store.getProject(owner(req), value);
+        if (!project) throw new AtlasError(404, 'Project not found.');
+        return project;
+    }
     router.get('/conversations', route(async (req, res) => {
-        res.json((await store.list(owner(req), req.query.archived === 'true')).map(present));
+        const project = await ownedProject(req, req.query.projectId);
+        res.json((await store.list(owner(req), req.query.archived === 'true', project?.id)).map(present));
     }));
     const createIpLimiter = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many new chats. Try again in a minute.' } });
     const createOwnerLimiter = rateLimit({ windowMs: 60_000, limit: 10, keyGenerator: owner, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many new chats. Try again in a minute.' } });
     router.post('/conversations', createIpLimiter, createOwnerLimiter, express.json({ limit: '1kb' }), route(async (req, res) => {
         if (req.body?.temporary !== undefined && typeof req.body.temporary !== 'boolean') throw new AtlasError(400, 'Choose a normal or temporary chat.');
+        const project = await ownedProject(req, req.body?.projectId);
+        if (project && req.body?.temporary === true) throw new AtlasError(400, 'Temporary chats cannot belong to a project.');
         const identity = owner(req);
         if (creatingChats.has(identity)) throw new AtlasError(409, 'A new chat is already being created.');
         creatingChats.add(identity);
         try {
             const target = req.body?.temporary === true ? temporary : store;
-            res.status(201).json(present(await target.create(identity, randomUUID())));
+            let chat = await target.create(identity, randomUUID());
+            if (project) chat = await store.moveConversation(identity, chat._id, project.id) || chat;
+            res.status(201).json(present(chat));
         } finally { creatingChats.delete(identity); }
     }));
     router.get('/conversations/:id', route(async (req, res) => {
         const chat = await conversation(req);
         res.json({ ...present(chat), run: active.get(keyFor(owner(req), chat._id)) || null });
+    }));
+    router.patch('/conversations/:id/project', express.json({ limit: '1kb' }), route(async (req, res) => {
+        const chat = await conversation(req);
+        if (!req.body || Object.keys(req.body).some(key => key !== 'projectId') || !Object.hasOwn(req.body, 'projectId')) {
+            throw new AtlasError(400, 'Choose a project, or null to remove the chat from its project.');
+        }
+        if (chat.temporary) throw new AtlasError(400, 'Temporary chats cannot belong to a project.');
+        const project = await ownedProject(req, req.body.projectId);
+        if (!req.account) throw new AtlasError(401, 'Sign in to use projects.');
+        const updated = await store.moveConversation(owner(req), chat._id, project?.id || null);
+        if (!updated) throw new AtlasError(404, 'Conversation not found.');
+        res.json(present(updated));
     }));
     router.patch('/conversations/:id', express.json({ limit: '1kb' }), route(async (req, res) => {
         const chat = await conversation(req);
@@ -222,6 +262,8 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
         if (chat.archived) throw new AtlasError(409, 'Restore this conversation before sending another message.');
         const activeKey = keyFor(ownerId, chat._id);
         const input = normalizeInput(req.body || {}, req.file);
+        if (input.documentIds.length && !req.account) throw new AtlasError(401, 'Sign in to use your document library.');
+        if (input.documentIds.length && req.file) throw new AtlasError(400, 'Attach a new file or choose library documents, not both.');
         const existing = chat.messages.find(message => message.id === input.clientId);
         if (existing) return res.json({ saved: true });
         const activeRun = runs.get(active.get(activeKey));
@@ -240,18 +282,38 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
             Object.assign(input, { text: original.text, mode: answer.report.kind, filters: original.filters || {}, depth: original.depth || 'quick' });
             prior = answer.report;
         }
-        let kind = intent(input.text, input.mode, !!req.file, prior);
+        const project = !chat.temporary && chat.projectId && req.account && store.getProject ? await store.getProject(ownerId, chat.projectId) : null;
+        const documents = [];
+        for (const documentId of input.documentIds) {
+            const doc = await store.documentPages(ownerId, documentId);
+            if (!doc) throw new AtlasError(404, 'A selected document is no longer in your library.');
+            documents.push(doc);
+        }
+        // In a project, a document-style question with nothing attached can use the project's own library files.
+        if (!documents.length && !req.file && !input.refresh && project && store.listDocuments && documentRequest.test(input.text) &&
+            !prior?.sources?.some(source => !source.url)) {
+            const words = new Set(input.text.toLowerCase().match(/[a-z0-9]{3,}/g) || []);
+            const candidates = await store.listDocuments(ownerId, project.id);
+            const best = candidates.map(doc => ({ doc, score: (doc.title.toLowerCase().match(/[a-z0-9]{3,}/g) || []).filter(word => words.has(word)).length }))
+                .sort((a, b) => b.score - a.score)[0];
+            const picked = best && (best.score > 0 || candidates.length === 1) ? await store.documentPages(ownerId, best.doc.id) : null;
+            if (picked) documents.push(picked);
+        }
+        const hasDocument = Boolean(req.file) || documents.length > 0;
+        let kind = intent(input.text, input.mode, hasDocument, prior);
         let resolvedContext;
         if (intelligenceV2) {
-            const resolved = require('./intelligence-context').resolveConversation(input, chat.messages, { hasFile: Boolean(req.file) });
+            const resolved = require('./intelligence-context').resolveConversation(input, chat.messages, { hasFile: hasDocument });
             Object.assign(input, resolved.input, { intelligenceV2: true, task: resolved.task }); kind = resolved.kind;
             if (!input.refresh) prior = resolved.prior; resolvedContext = resolved.context;
         }
+        if (documents.length && !input.refresh) kind = 'pdf';
         const authorize = async requestedKind => {
-            enforceControls({ user: req.account, input, kind: requestedKind, hasFile: Boolean(req.file), reusesEvidence: canReuseEvidence(input, prior, requestedKind) });
+            enforceControls({ user: req.account, input, kind: requestedKind, hasFile: hasDocument, reusesEvidence: canReuseEvidence(input, prior, requestedKind) });
             if (store.getSettings && ['jobs', 'marketplace', 'research'].includes(requestedKind) && !canReuseEvidence(input, prior, requestedKind) && !(await store.getSettings()).researchEnabled) throw new AtlasError(403, 'Live research is currently paused by the site owner.');
         };
-        enforceControls({ user: req.account, input, kind, hasFile: Boolean(req.file), reusesEvidence: canReuseEvidence(input, prior, kind) });
+        enforceControls({ user: req.account, input, kind, hasFile: hasDocument, reusesEvidence: canReuseEvidence(input, prior, kind) });
+        if (req.file) checkUpload(req.file, AtlasError);
         if (store.getSettings && ['jobs', 'marketplace', 'research'].includes(kind) &&
             !canReuseEvidence(input, prior, kind) && !(await store.getSettings()).researchEnabled) {
             throw new AtlasError(403, 'Live research is currently paused by the site owner.');
@@ -260,7 +322,7 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
             !input.filters['delivery country'] && /\b(?:ship|deliver)\s+to\s+(?:me|my (?:area|country|address))\b/i.test(input.text)) {
             return res.status(422).json({ error: 'Which country should the seller deliver to?', clarification: { mode: 'marketplace', field: 'delivery country' } });
         }
-        if (kind === 'pdf' && !req.file && !prior?.sources?.some(source => !source.url)) throw new AtlasError(400, 'Attach a PDF to continue.');
+        if (kind === 'pdf' && !hasDocument && !prior?.sources?.some(source => !source.url)) throw new AtlasError(400, 'Attach a document to continue.');
         if (!chat.temporary && req.account && store.audit) {
             await store.audit({ actor: ownerId, action: 'research.requested', target: chat._id,
                 note: input.text, createdAt: new Date().toISOString() });
@@ -272,7 +334,8 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
         }
         const userMessage = {
             id: input.clientId, role: 'user', text: input.text, filters: input.filters, depth: input.depth,
-            mode: kind, ...(input.task ? { task: input.task } : {}), attachment: req.file ? clean(req.file.originalname, 120) : '', createdAt: new Date().toISOString()
+            mode: kind, ...(input.task ? { task: input.task } : {}), attachment: req.file ? clean(req.file.originalname, 120) : '',
+            ...(documents.length ? { documents: documents.map(doc => ({ id: doc.id, title: doc.title })) } : {}), createdAt: new Date().toISOString()
         };
         const controller = new AbortController();
         let finishRun;
@@ -300,6 +363,9 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
             const memoryState = !chat.temporary && req.account && store.memoryState ? await store.memoryState(req.account._id) : null;
             const memories = memoryState?.enabled ? relevantMemories(memoryState.memories, input.text) : [];
             const report = await research({ input, kind, prior, context, history: chat.messages, ownerId, conversationId: chat._id, memories, authorize, file: req.file, clients, signal: controller.signal,
+                instructions: project?.instructions || '', documents,
+                loadDocument: req.account ? documentId => store.documentPages(ownerId, documentId) : undefined,
+                saveDocument: req.account && !chat.temporary && store.saveDocument ? doc => store.saveDocument(ownerId, { ...doc, bytes: req.file.size, ...(project ? { projectId: project.id } : {}) }) : undefined,
                 stage: value => { run.stage = value; emit('stage', value); },
                 partial: value => { partialReport = value; emit('sources', value.sources.length); } });
             controller.signal.throwIfAborted();
@@ -380,7 +446,7 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
     router.use((error, req, res, next) => {
         req.atlasMutationDone?.();
         if (res.headersSent) return next(error);
-        if (error instanceof multer.MulterError) return res.status(400).json({ error: 'Upload one PDF under 5 MB.' });
+        if (error instanceof multer.MulterError) return res.status(400).json({ error: 'Upload one file under 5 MB.' });
         if (error instanceof AtlasError) {
             if (error.retryAfter) res.set('Retry-After', String(error.retryAfter));
             return res.status(error.status).json({ error: error.message, retryAfter: error.retryAfter });

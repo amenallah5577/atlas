@@ -6,10 +6,11 @@ const verificationStore = require('./email-verification-store').mongoVerificatio
 
 const conversationSchema = new mongoose.Schema({
     _id: String, owner: { type: String, required: true }, title: String,
-    messages: [mongoose.Schema.Types.Mixed], active: String, activeAt: Date, archived: { type: Boolean, default: false },
+    messages: [mongoose.Schema.Types.Mixed], active: String, activeAt: Date, archived: { type: Boolean, default: false }, projectId: String,
     createdAt: Date, updatedAt: Date, expiresAt: Date, lastRun: mongoose.Schema.Types.Mixed
 }, { bufferCommands: false });
 conversationSchema.index({ owner: 1, updatedAt: -1 });
+conversationSchema.index({ owner: 1, projectId: 1, updatedAt: -1 });
 conversationSchema.index({ updatedAt: -1, _id: 1 });
 conversationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 const quotaSchema = new mongoose.Schema({
@@ -21,6 +22,19 @@ searchCacheSchema.index({ expires: 1 }, { expireAfterSeconds: 0 });
 const Conversation = mongoose.models.AtlasConversation || mongoose.model('AtlasConversation', conversationSchema);
 const Quota = mongoose.models.AtlasQuota || mongoose.model('AtlasQuota', quotaSchema);
 const SearchCache = mongoose.models.AtlasSearchCache || mongoose.model('AtlasSearchCache', searchCacheSchema);
+const projectSchema = new mongoose.Schema({ _id: String, owner: { type: String, required: true }, name: String, instructions: String,
+    createdAt: Date, updatedAt: Date }, { bufferCommands: false });
+projectSchema.index({ owner: 1, updatedAt: -1 });
+const documentSchema = new mongoose.Schema({ _id: String, id: String, owner: { type: String, required: true }, projectId: String,
+    title: String, type: String, pages: [mongoose.Schema.Types.Mixed], bytes: Number, createdAt: Date }, { bufferCommands: false });
+documentSchema.index({ owner: 1, createdAt: -1 });
+documentSchema.index({ owner: 1, projectId: 1, createdAt: -1 });
+const Project = mongoose.models.AtlasProject || mongoose.model('AtlasProject', projectSchema);
+const LibraryDocument = mongoose.models.AtlasDocument || mongoose.model('AtlasDocument', documentSchema);
+const PROJECT_LIMIT = 20, DOCUMENT_LIMIT = 25;
+const projectView = project => project && { id: project._id, name: project.name, instructions: project.instructions || '', createdAt: project.createdAt, updatedAt: project.updatedAt };
+const documentView = doc => doc && { id: doc.id, title: doc.title, type: doc.type, bytes: doc.bytes, projectId: doc.projectId || null,
+    sections: doc.pages?.length ?? doc.sections, createdAt: doc.createdAt };
 const userSchema = new mongoose.Schema({
     _id: String,
     email: { type: String, required: true, unique: true },
@@ -119,8 +133,54 @@ function createStore(env = process.env) {
         ready() {
             if (mongoose.connection.readyState !== 1) throw new AtlasError(503, 'Atlas history is unavailable. Check the database connection.');
         },
-        list(owner, archived = false) {
-            return Conversation.find({ owner, archived: archived ? true : { $ne: true }, $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: new Date() } }] }).select('title updatedAt archived').sort({ updatedAt: -1 }).limit(60).lean();
+        list(owner, archived = false, projectId) {
+            return Conversation.find({ owner, archived: archived ? true : { $ne: true }, ...(projectId ? { projectId } : {}),
+                $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: new Date() } }] }).select('title updatedAt archived projectId').sort({ updatedAt: -1 }).limit(60).lean();
+        },
+        async listProjects(owner) {
+            return (await Project.find({ owner }).sort({ updatedAt: -1 }).limit(PROJECT_LIMIT).lean()).map(projectView);
+        },
+        async getProject(owner, id) {
+            return projectView(await Project.findOne({ _id: id, owner }).lean());
+        },
+        async createProject(owner, { name, instructions }) {
+            if (await Project.countDocuments({ owner }) >= PROJECT_LIMIT) return null;
+            const now = new Date();
+            return projectView((await Project.create({ _id: randomUUID(), owner, name, instructions, createdAt: now, updatedAt: now })).toObject());
+        },
+        async updateProject(owner, id, patch) {
+            return projectView(await Project.findOneAndUpdate({ _id: id, owner }, { $set: { ...patch, updatedAt: new Date() } }, { new: true }).lean());
+        },
+        async deleteProject(owner, id) {
+            if (!(await Project.deleteOne({ _id: id, owner })).deletedCount) return false;
+            // Chats and documents outlive their project; they simply return to the general list.
+            await Conversation.updateMany({ owner, projectId: id }, { $unset: { projectId: 1 } });
+            await LibraryDocument.updateMany({ owner, projectId: id }, { $unset: { projectId: 1 } });
+            return true;
+        },
+        async moveConversation(owner, id, projectId) {
+            return Conversation.findOneAndUpdate({ _id: id, owner }, projectId ? { $set: { projectId } } : { $unset: { projectId: 1 } }, { new: true }).lean();
+        },
+        async saveDocument(owner, doc) {
+            const _id = owner + '/' + doc.id;
+            if (!await LibraryDocument.exists({ _id }) && await LibraryDocument.countDocuments({ owner }) >= DOCUMENT_LIMIT) return null;
+            // Re-uploading a known file refreshes it; a project is only ever added here, never removed.
+            const { projectId, ...fields } = doc;
+            const saved = await LibraryDocument.findOneAndUpdate({ _id }, { $set: { ...fields, owner, ...(projectId ? { projectId } : {}) },
+                $setOnInsert: { createdAt: new Date() } }, { new: true, upsert: true }).lean();
+            return documentView(saved);
+        },
+        async listDocuments(owner, projectId) {
+            const docs = await LibraryDocument.aggregate([{ $match: { owner, ...(projectId ? { projectId } : {}) } }, { $sort: { createdAt: -1 } }, { $limit: DOCUMENT_LIMIT },
+                { $project: { id: 1, title: 1, type: 1, bytes: 1, projectId: 1, createdAt: 1, sections: { $size: { $ifNull: ['$pages', []] } } } }]);
+            return docs.map(documentView);
+        },
+        async documentPages(owner, id) {
+            const doc = await LibraryDocument.findOne({ _id: owner + '/' + id }).lean();
+            return doc ? { ...documentView(doc), pages: doc.pages } : null;
+        },
+        async deleteDocument(owner, id) {
+            return (await LibraryDocument.deleteOne({ _id: owner + '/' + id })).deletedCount === 1;
         },
         get(owner, id) {
             return Conversation.findOne({ _id: id, owner, $or: [{ expiresAt: { $exists: false } }, { expiresAt: { $gt: new Date() } }] }).lean();
@@ -354,6 +414,8 @@ function createStore(env = process.env) {
             await OAuthAttempt.deleteMany({ userId });
             await mongoose.models.AtlasEmailVerification.deleteMany({ $or: [{ userId }, { email: user.email }] });
             await Conversation.deleteMany({ owner });
+            await Project.deleteMany({ owner });
+            await LibraryDocument.deleteMany({ owner });
             return true;
         },
         async adminConversations({ owner = '', query = '', limit = 50, before = '' } = {}) {

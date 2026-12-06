@@ -56,4 +56,4 @@ function resolveConversation(original, messages = [], { hasFile = false } = {}) 
     return { input, kind, prior, context: [...relevant, ...recent], task };
 }
 function validatedTimezone(value) { try { if (typeof value === 'string' && value.length <= 80) { new Intl.DateTimeFormat('en', { timeZone: value }).format(); return value; } } catch {} return 'UTC'; }
-module.exports = { resolveConversation, validatedTimezone };
+module.exports = { resolveConversation, validatedTimezone, documentRequest };

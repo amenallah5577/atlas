@@ -148,6 +148,11 @@ h1 { font: 500 clamp(38px, 5vw, 62px)/1.1 Georgia, serif; letter-spacing: -.055e
 .progress { color: var(--teal); padding: 10px 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .progress::before { content: "✳"; }
 .progress span { color: var(--muted); }
+.answer { margin: 4px 0 10px; }
+.answer .cite { margin-right: 4px; }
+.followups { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.followup { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 7px 13px; min-height: 36px; text-align: left; font: inherit; cursor: pointer; }
+.followup:hover { background: var(--tint); }
 .findings { padding-left: 20px; }
 .findings li { margin: 7px 0; }
 .assessment { margin: 9px 0; }
@@ -329,7 +334,7 @@ dd { margin: 0; }
 }
 @media print {
     body, main, .viewport, .content { display: block; height: auto; overflow: visible; color: black; background: white; }
-    .ambient-background, .library, .topbar, .composer-area, .answer-tools, .compare-checkbox, .skip, .backdrop, dialog, .sources { display: none !important; }
+    .ambient-background, .library, .topbar, .composer-area, .answer-tools, .followups, .compare-checkbox, .skip, .backdrop, dialog, .sources { display: none !important; }
     .turn { break-inside: avoid; }
     .print-sources { display: block; overflow-wrap: anywhere; margin-top: 12px; }
 }

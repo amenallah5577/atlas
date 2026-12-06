@@ -8,7 +8,8 @@ const ROUTE_SCHEMA = object({ action: { type: 'string', enum: ['answer', 'resear
     objective: string, queries: array(string) });
 const PLAN_SCHEMA = object({ queries: array(string) });
 function evidenceSchema(fields) {
-    return { ...object({ findings: array({ $ref: '#/$defs/reference' }), assessments: array(object({ text: string, conflict: { type: 'boolean' }, evidence: array(evidenceReference) })),
+    return { ...object({ answer: array(object({ text: string, cites: array(evidenceReference) })), followUps: array(string),
+        findings: array({ $ref: '#/$defs/reference' }), assessments: array(object({ text: string, conflict: { type: 'boolean' }, evidence: array(evidenceReference) })),
         listings: array(object({ source: integer, fields: fields?.length ? object(Object.fromEntries(fields.map(field => [field, { anyOf: [{ $ref: '#/$defs/reference' }, { type: 'null' }] }]))) : { type: 'null' } })) }), $defs: { reference } };
 }
 module.exports = { ROUTE_SCHEMA, PLAN_SCHEMA, evidenceSchema };

@@ -60,7 +60,8 @@ const iconPaths = {
     refresh: '<path d="M20 7v5h-5M4 17v-5h5M5.5 7a7.5 7.5 0 0 1 12.7-1L20 12M4 12l1.8 6A7.5 7.5 0 0 0 18.5 17"/>',
     file: '<path d="M14 2H5v20h14V7l-5-5Zm0 0v5h5M8 12h8m-8 4h8"/>',
     archive: '<path d="M4 8v13h16V8M3 3h18v5H3zM9 12h6"/>',
-    globe: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>'
+    globe: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/>'
 };
 function icon(name) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -322,9 +323,18 @@ function compare(report, listings) {
     $('comparison-content').replaceChildren(table, stack);
     $('comparison-dialog').showModal();
 }
-function renderReport(wrapper, message) {
+function renderReport(wrapper, message, last = false) {
     const report = message.report;
     if (!report) return;
+    if (report.answer?.length) {
+        const answer = element('p', null, 'answer');
+        for (const sentence of report.answer) {
+            answer.append(document.createTextNode(sentence.text));
+            for (const reference of sentence.evidence) answer.append(cite(report, reference));
+            answer.append(document.createTextNode(' '));
+        }
+        wrapper.append(answer);
+    }
     for (const calculation of report.calculations || []) {
         const result = element('p', calculation.text, 'calculation');
         for (const input of calculation.inputs || []) result.append(cite(report, input));
@@ -408,13 +418,41 @@ function renderReport(wrapper, message) {
         }
         wrapper.append(appendix);
     }
-    if (['jobs', 'marketplace', 'research'].includes(report.kind) && !state.run && !state.submitting) {
-        const footer = element('div', null, 'answer-tools');
-        footer.append(button('Refresh research', () => submit(message.id), 'quiet', 'refresh'));
-        wrapper.append(footer);
+    const idle = !state.run && !state.submitting;
+    if (last && idle && report.followUps?.length && !state.chat?.archived) {
+        const chips = element('div', null, 'followups');
+        chips.setAttribute('aria-label', 'Suggested follow-up questions');
+        for (const question of report.followUps) chips.append(button(question, () => ask(question), 'followup'));
+        wrapper.append(chips);
     }
+    const footer = element('div', null, 'answer-tools');
+    footer.append(button('Copy', () => copyAnswer(message), 'quiet', 'copy'));
+    if (idle && ['jobs', 'marketplace', 'research'].includes(report.kind)) footer.append(button('Refresh research', () => submit(message.id), 'quiet', 'refresh'));
+    else if (idle && report.kind === 'chat' && message.replyTo) footer.append(button('Regenerate', () => submit(message.id), 'quiet', 'refresh'));
+    wrapper.append(footer);
 }
-function messageNode(message) {
+function answerText(message) {
+    const report = message.report;
+    const body = report?.answer?.length ?
+        report.answer.map(sentence => sentence.text + ' ' + sentence.evidence.map(reference => '[' + reference.source + ']').join('')).join(' ') :
+        message.text || '';
+    const sources = (report?.sources || []).map((source, index) => '[' + (index + 1) + '] ' + source.title + (source.url ? ' ' + source.url : ''));
+    return [body, ...(report?.findings || []).map(finding => '- ' + finding.text + ' [' + finding.source + ']'),
+        sources.length ? '\nSources:\n' + sources.join('\n') : ''].filter(Boolean).join('\n');
+}
+async function copyAnswer(message) {
+    try {
+        await navigator.clipboard.writeText(answerText(message));
+        feedback('Copied to the clipboard.');
+    } catch { feedback('Copying is not available in this browser.'); }
+}
+function ask(question) {
+    if (state.run || state.submitting) return;
+    $('message').value = question;
+    state.clientId = null;
+    submit();
+}
+function messageNode(message, last = false) {
     const user = message.role === 'user';
     const article = element('article', null, 'turn ' + (user ? 'user' : 'assistant'));
     article.setAttribute('aria-label', user ? 'Your message' : 'Atlas reply');
@@ -425,7 +463,7 @@ function messageNode(message) {
         article.append(avatar);
     }
     const body = element('div', null, 'turn-body');
-    if (message.text) {
+    if (message.text && (user || !message.report?.answer?.length)) {
         const text = element('div', null, user ? 'message-text' : 'message-text markdown');
         if (user) text.textContent = message.text;
         else text.append(window.AtlasUI.renderMarkdown(message.text));
@@ -433,7 +471,7 @@ function messageNode(message) {
     }
     if (message.attachment) body.append(element('p', 'PDF · ' + message.attachment, 'attachment'));
     if (message.filters && Object.keys(message.filters).length) body.append(element('p', Object.values(message.filters).join(' · '), 'attachment'));
-    renderReport(body, message);
+    renderReport(body, message, last);
     if (!user && message.report?.depth) {
         const report = message.report;
         const method = element('details', null, 'answer-method');
@@ -459,8 +497,8 @@ function render({ replyId, animateSent = false } = {}) {
     $('chat-actions').hidden = !state.chat;
     $('archive').hidden = !state.chat || state.chat.archived === true;
     if (state.temporary) $('archive').hidden = true;
-    $('transcript').replaceChildren(...messages.map(message => {
-        const node = messageNode(message);
+    $('transcript').replaceChildren(...messages.map((message, index) => {
+        const node = messageNode(message, index === messages.length - 1);
         if (replyId && message.id === replyId) node.classList.add('turn-enter');
         return node;
     }));
@@ -484,7 +522,7 @@ function render({ replyId, animateSent = false } = {}) {
         const stage = element('div', state.run.stage || 'Preparing the reply', 'progress');
         stage.id = 'progress-stage';
         stage.setAttribute('role', 'status');
-        stage.append(element('span', null, 'elapsed'));
+        stage.append(element('span', state.run.sources ? state.run.sources + ' sources' : null, 'source-count'), element('span', null, 'elapsed'));
         $('transcript').append(stage);
     }
     renderHistory();
@@ -533,46 +571,93 @@ async function openChat(id) {
         if (view === state.view) { render(); explainError(error); }
     }
 }
+async function finishWatch(id, view, data) {
+    const draft = state.draft;
+    state.run = null;
+    state.draft = null;
+    const chat = await api('/conversations/' + state.chat.id).catch(() => null);
+    if (view !== state.view) return;
+    if (chat) state.chat = chat;
+    else if (data.userMessage && !state.chat.messages.some(item => item.id === data.userMessage.id)) state.chat.messages.push(data.userMessage);
+    if (data.report) {
+        if (!state.chat.messages.some(item => item.id === id)) {
+            state.chat.messages.push({ id, role: 'assistant', replyTo: data.userMessage?.id, text: data.report.text, report: data.report });
+        }
+        if (data.state !== 'completed' && draft) {
+            restoreDraft(draft, true);
+        }
+        loadHistory();
+    } else if (draft) restoreDraft(draft, true);
+    render({ replyId: data.report ? id : undefined });
+    scrollBottom();
+    if (data.state === 'completed' && data.report) notifyReply(data.report.text);
+    if (data.error) explainError({ message: data.error, retryAfter: data.retryAfter });
+}
+function showProgress(stage, started) {
+    const progress = $('progress-stage');
+    if (!progress) return;
+    if (stage && progress.firstChild?.nodeValue !== stage) progress.firstChild.nodeValue = stage;
+    if (started) state.run.started = started;
+}
+// Follows the run over server-sent events. Returns the final status, 'left' when the view changed, or null to fall back to polling.
+async function streamRun(id, view) {
+    const response = await fetch('/api/atlas/runs/' + id + '/events', { headers: { Accept: 'text/event-stream' },
+        signal: state.requests.signal, credentials: 'same-origin' });
+    if (!response.ok || !response.body || !/event-stream/.test(response.headers.get('content-type') || '')) return null;
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    for (;;) {
+        const { value, done } = await reader.read();
+        if (view !== state.view || state.run?.id !== id) { reader.cancel().catch(() => {}); return 'left'; }
+        if (done) return null;
+        buffer += value;
+        const blocks = buffer.split('\n\n');
+        buffer = blocks.pop();
+        for (const block of blocks) {
+            const event = block.match(/^event: (.+)$/m)?.[1];
+            const raw = block.match(/^data: (.*)$/m)?.[1];
+            if (!event || raw === undefined) continue;
+            const data = JSON.parse(raw);
+            if (event === 'done') { reader.cancel().catch(() => {}); return data; }
+            if (event === 'snapshot') {
+                if (!state.run.userMessage && data.userMessage) { state.run.userMessage = data.userMessage; render(); scrollBottom(); }
+                state.run.stage = data.stage;
+                showProgress(data.stage, data.started);
+            } else if (event === 'stage') {
+                state.run.stage = data;
+                showProgress(data);
+            } else if (event === 'sources') {
+                state.run.sources = data;
+                const count = document.querySelector('#progress-stage .source-count');
+                if (count) count.textContent = data ? data + ' sources' : '';
+            }
+        }
+    }
+}
 async function watch(id, view, userMessage) {
-    state.run = { id, userMessage, started: Date.now() };
+    state.run = { id, userMessage, started: Date.now(), sources: 0 };
     render({ animateSent: Boolean(userMessage) });
     scrollBottom();
+    try {
+        const data = await streamRun(id, view);
+        if (data === 'left' || view !== state.view) return;
+        if (data) return finishWatch(id, view, data);
+    } catch (error) {
+        if (view !== state.view || error.name === 'AbortError') return;
+    }
     for (let failures = 0; view === state.view && state.run?.id === id;) {
         try {
             const data = await api('/runs/' + id);
             if (view !== state.view) return;
-            if (data.state !== 'running') {
-                const draft = state.draft;
-                state.run = null;
-                state.draft = null;
-                const chat = await api('/conversations/' + state.chat.id).catch(() => null);
-                if (view !== state.view) return;
-                if (chat) state.chat = chat;
-                else if (data.userMessage && !state.chat.messages.some(item => item.id === data.userMessage.id)) state.chat.messages.push(data.userMessage);
-                if (data.report) {
-                    if (!state.chat.messages.some(item => item.id === id)) {
-                        state.chat.messages.push({ id, role: 'assistant', text: data.report.text, report: data.report });
-                    }
-                    if (data.state !== 'completed' && draft) {
-                        restoreDraft(draft, true);
-                    }
-                    loadHistory();
-                } else if (draft) restoreDraft(draft, true);
-                render({ replyId: data.report ? id : undefined });
-                scrollBottom();
-                if (data.state === 'completed' && data.report) notifyReply(data.report.text);
-                if (data.error) explainError({ message: data.error, retryAfter: data.retryAfter });
-                return;
-            }
+            if (data.state !== 'running') return finishWatch(id, view, data);
             failures = 0;
             if (!state.run.userMessage && data.userMessage) {
                 state.run.userMessage = data.userMessage;
                 render();
                 scrollBottom();
             }
-            const progress = $('progress-stage');
-            if (progress.firstChild?.nodeValue !== data.stage) progress.firstChild.nodeValue = data.stage;
-            progress.querySelector('.elapsed').textContent = Math.floor((Date.now() - data.started) / 1000) + 's';
+            state.run.stage = data.stage;
+            showProgress(data.stage, data.started);
         } catch (error) {
             if (view !== state.view) return;
             if (++failures >= 3) {
@@ -648,6 +733,9 @@ function exportMarkdown() {
         lines.push('', '## ' + (message.role === 'user' ? 'You' : 'Atlas'), '', message.text || '');
         const report = message.report;
         if (!report) continue;
+        if (report.answer?.length) lines[lines.length - 1] = report.answer.map(sentence => sentence.text + ' ' +
+            sentence.evidence.map(reference => '[' + reference.source + ']').join('')).join(' ');
+        if (report.followUps?.length) lines.push('', 'Suggested follow-ups:', ...report.followUps.map(question => '- ' + question), '');
         for (const calculation of report.calculations || []) lines.push('- Calculation: ' + calculation.text + ' ' +
             (calculation.inputs || []).map(reference => '[' + reference.source + ']').join(' '));
         for (const finding of report.findings) lines.push('- ' + finding.text + ' [' + finding.source + ']');
@@ -1097,8 +1185,17 @@ $('hide-library').addEventListener('click', () => library(false));
 $('close-library').addEventListener('click', () => library(false));
 $('backdrop').addEventListener('click', () => library(false));
 document.addEventListener('keydown', event => {
+    const dialogOpen = Boolean(document.querySelector('dialog[open]'));
+    const typing = /^(?:INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || event.target.isContentEditable;
     if (event.key === 'Escape' && document.body.classList.contains('mobile-library-open')) library(false);
+    else if (event.key === 'Escape' && state.run && !dialogOpen) $('stop').click();
+    else if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'k' && !dialogOpen) { event.preventDefault(); newChat(); }
+    else if (event.key === '/' && !typing && !dialogOpen && !event.ctrlKey && !event.metaKey) { event.preventDefault(); $('message').focus(); }
 });
+setInterval(() => {
+    const elapsed = document.querySelector('#progress-stage .elapsed');
+    if (elapsed && state.run?.started) elapsed.textContent = Math.floor((Date.now() - state.run.started) / 1000) + 's';
+}, 1000);
 mobile.addEventListener('change', () => {
     document.body.classList.remove('mobile-library-open');
     document.querySelector('main').inert = false;

@@ -16,8 +16,11 @@ const quotaSchema = new mongoose.Schema({
     _id: String, used: Number, expires: Date, recipients: mongoose.Schema.Types.Mixed
 }, { bufferCommands: false });
 quotaSchema.index({ expires: 1 }, { expireAfterSeconds: 0 });
+const searchCacheSchema = new mongoose.Schema({ _id: String, results: mongoose.Schema.Types.Mixed, expires: Date }, { bufferCommands: false });
+searchCacheSchema.index({ expires: 1 }, { expireAfterSeconds: 0 });
 const Conversation = mongoose.models.AtlasConversation || mongoose.model('AtlasConversation', conversationSchema);
 const Quota = mongoose.models.AtlasQuota || mongoose.model('AtlasQuota', quotaSchema);
+const SearchCache = mongoose.models.AtlasSearchCache || mongoose.model('AtlasSearchCache', searchCacheSchema);
 const userSchema = new mongoose.Schema({
     _id: String,
     email: { type: String, required: true, unique: true },
@@ -399,6 +402,12 @@ function createStore(env = process.env) {
         listAudit(limit = 50) {
             return Audit.find({}).select('-__v').sort({ createdAt: -1, _id: 1 })
                 .limit(Math.max(1, Math.min(Number.parseInt(limit, 10) || 50, 100))).lean();
+        },
+        async cacheGet(key) {
+            return (await SearchCache.findOne({ _id: key, expires: { $gt: new Date() } }).lean())?.results || null;
+        },
+        async cachePut(key, results, hours) {
+            await SearchCache.updateOne({ _id: key }, { $set: { results, expires: new Date(Date.now() + hours * 3_600_000) } }, { upsert: true });
         },
         async reserve(provider, window, amount, max) {
             const now = new Date();

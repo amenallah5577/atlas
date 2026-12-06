@@ -8,6 +8,7 @@ const { localVerificationStore } = require('./email-verification-store');
 // Personal, single-process storage. Hosted deployments continue to use MongoDB.
 function createLocalStore(filename) {
     const file = path.resolve(filename);
+    const searchCache = new Map();
     let data = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { chats: {}, quotas: {} };
     data.users ||= {};
     for (const user of Object.values(data.users)) user.authVersion ??= 0;
@@ -395,6 +396,17 @@ function createLocalStore(filename) {
         async listAudit(limit = 50) {
             const count = Math.max(1, Math.min(Number.parseInt(limit, 10) || 50, 100));
             return structuredClone([...data.audit].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a._id.localeCompare(b._id)).slice(0, count));
+        },
+        // Kept in memory only: cached pages are large and need not survive a local restart.
+        async cacheGet(key) {
+            const entry = searchCache.get(key);
+            if (entry && entry.expires > Date.now()) return structuredClone(entry.results);
+            searchCache.delete(key);
+            return null;
+        },
+        async cachePut(key, results, hours) {
+            if (searchCache.size >= 200) searchCache.delete(searchCache.keys().next().value);
+            searchCache.set(key, { results: structuredClone(results), expires: Date.now() + hours * 3_600_000 });
         },
         async reserve(provider, window, amount, maximum) {
             const now = new Date();

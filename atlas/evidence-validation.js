@@ -36,8 +36,10 @@ function versionReport(report) {
     const assessments = (report.assessments || []).map(item => ({ ...item, support: item.conflict ? 'conflicting' : 'supported', evidence: item.evidence.map(reference) }));
     const listings = report.listings.map(item => ({ ...item, id: digest((sources[item.source - 1]?.id || '') + ':' + Object.values(item.fields)[0]?.text),
         fields: Object.fromEntries(Object.entries(item.fields).map(([name, field]) => [name, reference(field)])) }));
-    return { ...report, schemaVersion: 2, sources, findings, assessments, listings,
-        claims: [...findings.map(item => ({ id: digest(item.text + item.evidenceId), text: item.text, evidenceIds: [item.evidenceId], support: item.support })),
+    const answer = (report.answer || []).map(item => ({ ...item, support: 'supported', evidence: item.evidence.map(reference) }));
+    return { ...report, schemaVersion: 2, sources, answer, findings, assessments, listings,
+        claims: [...answer.map(item => ({ id: digest('answer:' + item.text), text: item.text, evidenceIds: item.evidence.map(ref => ref.evidenceId), support: item.support })),
+            ...findings.map(item => ({ id: digest(item.text + item.evidenceId), text: item.text, evidenceIds: [item.evidenceId], support: item.support })),
             ...assessments.map(item => ({ id: digest(item.text), text: item.text, evidenceIds: item.evidence.map(ref => ref.evidenceId), support: item.support })),
             ...listings.flatMap(listing => Object.entries(listing.fields).map(([field, item]) => ({ id: digest(listing.id + ':' + field), text: item.text, field, listingId: listing.id, evidenceIds: [item.evidenceId], support: 'supported' })))] };
 }

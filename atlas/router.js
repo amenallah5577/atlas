@@ -60,6 +60,7 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
     const accounts = createAccounts({ store, env, providers: authProviders, emailDelivery, verificationClock });
     const runs = new Map();
     const active = new Map();
+    const maxActive = Math.max(1, Number.parseInt(env.ATLAS_MAX_ACTIVE, 10) || 2);
     const temporary = createTemporaryStore({ onExpire: chat => {
         for (const [id, run] of runs) if (run.conversation === chat._id && run.owner === chat.owner) {
             if (!run.finished) run.controller.abort(new AtlasError(499, 'Temporary chat closed.'));
@@ -227,7 +228,7 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
         if (activeRun?.input.clientId === input.clientId) return res.status(202).json({ run: activeRun.id });
         if (activeRun) throw new AtlasError(409, 'This conversation already has a reply in progress.');
         if (chat.messages.length >= MAX_MESSAGES) throw new AtlasError(409, 'This conversation is full. Start a new chat to continue.');
-        if (active.size >= 2 || [...active.values()].some(id => runs.get(id)?.owner === ownerId)) {
+        if (active.size >= maxActive || [...active.values()].some(id => runs.get(id)?.owner === ownerId)) {
             throw new AtlasError(429, 'Atlas is busy. Try again shortly.', 10);
         }
         const previous = chat.messages.findLast(message => message.role === 'assistant' && message.report?.sources?.length)?.report;
@@ -235,7 +236,7 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
         if (input.refresh) {
             const answer = chat.messages.find(message => message.id === input.refresh && message.role === 'assistant');
             const original = chat.messages.find(message => message.id === answer?.replyTo && message.role === 'user');
-            if (!original || !['jobs', 'marketplace', 'research'].includes(answer?.report?.kind)) throw new AtlasError(400, 'This answer cannot be refreshed.');
+            if (!original || !['jobs', 'marketplace', 'research', 'chat'].includes(answer?.report?.kind)) throw new AtlasError(400, 'This answer cannot be refreshed.');
             Object.assign(input, { text: original.text, mode: answer.report.kind, filters: original.filters || {}, depth: original.depth || 'quick' });
             prior = answer.report;
         }
@@ -266,7 +267,7 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
         }
         clients.ready(canReuseEvidence(input, prior, kind) ? 'chat' : kind, input.depth);
         const id = randomUUID();
-        if (active.size >= 2 || [...active.values()].some(value => runs.get(value)?.owner === ownerId)) {
+        if (active.size >= maxActive || [...active.values()].some(value => runs.get(value)?.owner === ownerId)) {
             throw new AtlasError(429, 'Atlas is busy. Try again shortly.', 10);
         }
         const userMessage = {
@@ -277,7 +278,8 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
         let finishRun;
         const completion = new Promise(resolve => { finishRun = resolve; });
         const run = { id, owner: ownerId, conversation: chat._id, state: 'running', completion,
-            stage: 'Preparing the reply', started: Date.now(), input, userMessage, controller };
+            stage: 'Preparing the reply', started: Date.now(), input, userMessage, controller, listeners: new Set() };
+        const emit = (event, data) => { for (const listener of run.listeners) listener(event, data); };
         runs.set(id, run);
         active.set(activeKey, id);
         try {
@@ -298,7 +300,8 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
             const memoryState = !chat.temporary && req.account && store.memoryState ? await store.memoryState(req.account._id) : null;
             const memories = memoryState?.enabled ? relevantMemories(memoryState.memories, input.text) : [];
             const report = await research({ input, kind, prior, context, history: chat.messages, ownerId, conversationId: chat._id, memories, authorize, file: req.file, clients, signal: controller.signal,
-                stage: value => { run.stage = value; }, partial: value => { partialReport = value; } });
+                stage: value => { run.stage = value; emit('stage', value); },
+                partial: value => { partialReport = value; emit('sources', value.sources.length); } });
             controller.signal.throwIfAborted();
             const latestAccount = req.account ? await store.userById(req.account._id) : null;
             if (latestAccount?.parental?.enabled && latestAccount.parental.contentFilter && explicitContent.test(JSON.stringify(report))) {
@@ -328,6 +331,8 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
             }
             run.finished = true;
             active.delete(activeKey);
+            emit('done', runStatus(run));
+            run.listeners.clear();
             finishRun();
             setTimeout(() => runs.delete(id), 10 * 60_000).unref();
         }
@@ -338,11 +343,34 @@ function createAtlasRouter({ profileMiddleware, env = process.env, store = creat
         if (!run || run.owner !== owner(req)) throw new AtlasError(404, 'Run not found. Reopen the conversation for saved replies.');
         return run;
     }
-    router.get('/runs/:run', route((req, res) => {
-        const run = findRun(req);
-        res.json({ id: run.id, state: run.finished ? run.state : 'running', stage: run.stage, started: run.started,
+    function runStatus(run) {
+        return { id: run.id, state: run.finished ? run.state : 'running', stage: run.stage, started: run.started,
             userMessage: run.userMessage, report: run.finished ? run.report : undefined,
-            error: run.finished ? run.error : undefined, retryAfter: run.finished ? run.retryAfter : undefined });
+            error: run.finished ? run.error : undefined, retryAfter: run.finished ? run.retryAfter : undefined };
+    }
+    router.get('/runs/:run', route((req, res) => {
+        res.json(runStatus(findRun(req)));
+    }));
+    // Server-sent progress: stage changes and source counts arrive as they happen; the client falls back to polling.
+    router.get('/runs/:run/events', route((req, res) => {
+        const run = findRun(req);
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+        const send = (event, data) => res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n');
+        if (run.finished) {
+            send('done', runStatus(run));
+            return res.end();
+        }
+        send('snapshot', runStatus(run));
+        const heartbeat = setInterval(() => res.write(': keep-alive\n\n'), 15_000);
+        const listener = (event, data) => {
+            send(event, data);
+            if (event === 'done') res.end();
+        };
+        run.listeners.add(listener);
+        res.on('close', () => {
+            clearInterval(heartbeat);
+            run.listeners.delete(listener);
+        });
     }));
     router.delete('/runs/:run', route((req, res) => {
         const run = findRun(req);

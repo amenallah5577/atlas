@@ -12,6 +12,10 @@ Set the following server environment variables for Atlas. Put the provider keys 
 | `ATLAS_TAVILY_API_KEY` | Dedicated Tavily free-tier key with paid overages disabled |
 | `ATLAS_FREE_PROVIDERS_CONFIRMED` | Set to `true` after confirming both provider accounts above |
 
+Identical Tavily searches are cached (6 hours for jobs and marketplace, 24 hours for research) in MongoDB, or in memory with local storage, so repeats don't use the monthly allowance. **Refresh research** bypasses the cache. Optionally set `ATLAS_MAX_ACTIVE` (default `2`) to cap how many replies run at once across all users.
+
+Research replies open with a short written answer. Each sentence must cite quotes that contain its names, numbers and key words; sentences that fail are dropped. Replies also offer up to three suggested follow-up questions. Reply progress streams over `GET /api/atlas/runs/:id/events`, and the page falls back to polling when streaming is unavailable. Shortcuts: Ctrl+K starts a new chat, `/` focuses the composer, Esc stops a reply.
+
 Atlas reserves up to 900 basic Tavily searches per UTC calendar month and applies model request and token limits. Provider limits still apply to the entire provider account. The free-plan confirmation is an operator setting. A provider key does not identify the account's billing plan to Atlas.
 
 Run `npm ci`, then `npm start`. Open `http://localhost:3000/atlas`. Run `node --test test/atlas.test.js` for the Atlas fixture evaluation and HTTP workflow. `npm test` includes those checks together with the account, settings, and inherited EchoSphere tests.

@@ -5,8 +5,12 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "build": "vite build --config web/vite.config.mts",
+    "dev:web": "vite --config web/vite.config.mts",
     "check": "node --check server.js && node --check public/app.js && node --check public/atlas.js && node --check atlas/router.js && node --check atlas/research.js && node --check atlas/model-router.js && node --check lib/deployment.js && node --check scripts/atlas-owner.js && node --check scripts/atlas-model-check.js && node --check atlas/email-delivery.js && node --check atlas/email-verification.js && node --check atlas/email-verification-store.js && node --check public/atlas-ui.js && node --check atlas/memory.js && node --check atlas/temporary-store.js && node --check atlas/intelligence-context.js && node --check atlas/intelligence-schemas.js && node --check atlas/document-index.js && node --check atlas/calculation.js && node --check atlas/evidence-validation.js && node --check atlas/projects.js && node --check atlas/documents.js",
-    "test": "node --test",
+    "typecheck:web": "tsc -p web --noEmit",
+    "test": "node --test \"test/**/*.test.js\"",
+    "test:web": "vitest run --config web/vite.config.mts",
     "eval:check": "node eval/run.js --dry-run && node eval/atlas-v2-run.js --dry-run",
     "eval:atlas": "node eval/atlas-v2-run.js",
     "eval:run": "node eval/run.js",
@@ -36,5 +40,19 @@
     "openid-client": "^6.8.9",
     "pdf-parse": "^2.4.5",
     "sharp": "^0.35.5"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.14",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^31.0.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   }
 }

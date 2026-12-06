@@ -8,3 +8,4 @@ eval/runs/
 !.env.example
 *.log
 coverage/
+dist/

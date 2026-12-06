@@ -10,7 +10,8 @@ const multer = require('multer');
 const { extractPdfText } = require('./lib/pdf');
 const rateLimit = require('express-rate-limit');
 const { getOrCreateGuestSession } = require('./lib/session');
-const { configureDeployment, startServer } = require('./lib/deployment');
+const path = require('node:path');
+const { configureDeployment, serveAtlasPages, startServer } = require('./lib/deployment');
 
 const app = express();
 const deployment = configureDeployment(app, { database: mongoose });
@@ -88,8 +89,7 @@ app.get('/api/profile', profileMiddleware, (req, res) => {
     res.json({ mode: req.profile.mode });
 });
 
-if (process.env.ATLAS_STANDALONE === 'true') app.get('/', (req, res) => res.sendFile(__dirname + '/public/atlas.html'));
-app.get('/atlas', (req, res) => res.sendFile(__dirname + '/public/atlas.html'));
+serveAtlasPages(app, { webDir: path.join(__dirname, 'dist', 'web'), classicPage: path.join(__dirname, 'public', 'atlas.html') });
 const atlasRouter = require('./atlas/router').createAtlasRouter({ profileMiddleware });
 app.use('/api/atlas', atlasRouter);
 app.get(['/atlas/admin', '/atlas-admin.html'], atlasRouter.ownerPage, (error, req, res, next) => {
@@ -100,7 +100,7 @@ app.get(['/atlas/admin', '/atlas-admin.html'], atlasRouter.ownerPage, (error, re
 app.get('/atlas/terms', (req, res) => res.sendFile(__dirname + '/public/atlas-terms.html'));
 
 // Serve all other public files normally
-app.use(express.static('public'));
+app.use(express.static(path.join(__dirname, 'public')));
 
 // Define Database Schema
 const HistorySchema = new mongoose.Schema({

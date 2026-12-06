@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <title>Atlas · EchoSphere</title>
+    <link rel="icon" type="image/svg+xml" href="/atlas-mark.svg?v=echo-4">
+    <script>
+        // Apply the saved theme and text size before first paint so the page never flashes the wrong colours.
+        (function () {
+            try {
+                var keys = Object.keys(localStorage).filter(function (key) { return key.indexOf('atlas-preferences:') === 0; });
+                var prefs = {};
+                for (var i = 0; i < keys.length; i++) { var value = JSON.parse(localStorage.getItem(keys[i]) || '{}'); if (value && value.theme) { prefs = value; break; } }
+                var theme = prefs.theme || localStorage.getItem('atlas-theme') || 'system';
+                if (theme === 'system') theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+                document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+                if (prefs.textSize) document.documentElement.dataset.textSize = prefs.textSize;
+            } catch (error) { /* Defaults apply. */ }
+        })();
+    </script>
+</head>
+<body>
+    <div id="root"></div>
+    <noscript>Atlas needs JavaScript. You can still read the <a href="/atlas/terms">terms</a>.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

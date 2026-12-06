@@ -72,11 +72,14 @@ Generate a session secret locally:
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Choose a model configuration below, then start the application:
+Choose a model configuration below, build the interface once, then start the application:
 
 ```sh
+npm run build
 npm start
 ```
+
+To work on the interface, run `npm start` and `npm run dev:web` side by side, then open the Vite address it prints; it proxies `/api` to the server on port 3000. Without a build, `/atlas` serves the classic interface.
 
 Open **[http://127.0.0.1:3000/atlas](http://127.0.0.1:3000/atlas)**. Use the same origin in `ATLAS_PUBLIC_URL` and your OAuth callback settings.
 
@@ -162,7 +165,7 @@ npm run check
 npm run eval:check
 ```
 
-The current automated suite contains **162 tests** covering model routing, projects, the document library, gap-filling research, free quota handling, research review, passage relevance, bounded evidence repair, conversation context, evidence validation, PDF parsing, account isolation, OAuth callbacks and issuer validation, profile photos, preferences, session revocation, parental PIN controls, archives, exports, and deletion races.
+The current automated suite contains **163 Node tests** plus **10 interface tests** (`npm run test:web`, Vitest) covering model routing, projects, the document library, gap-filling research, free quota handling, research review, passage relevance, bounded evidence repair, conversation context, evidence validation, PDF parsing, account isolation, OAuth callbacks and issuer validation, profile photos, preferences, session revocation, parental PIN controls, archives, exports, deletion races, built-interface serving, cited answers and the evidence drawer, run-event parsing, and draft recovery.
 
 [GitHub Actions](https://github.com/amenallah5577/atlas/actions) runs installation, syntax checks, tests, and the evaluation dry run on pushes and pull requests. The [evaluation guide](eval/README.md) explains the fixed-source research benchmark. Fixture results do not establish live search accuracy or production readiness.
 

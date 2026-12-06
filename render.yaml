@@ -6,7 +6,7 @@ services:
     branch: main
     region: frankfurt
     plan: free
-    buildCommand: npm ci --omit=dev
+    buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
     startCommand: npm start
     healthCheckPath: /healthz
     autoDeployTrigger: checksPass

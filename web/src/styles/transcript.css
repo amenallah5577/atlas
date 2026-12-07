@@ -100,3 +100,5 @@
     .result dl, .compare-card dl { grid-template-columns: 1fr; gap: 2px; }
     .result dd { margin-bottom: 6px; }
 }
+.unverified-note { display: flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--muted); font-size: .8rem; }
+.unverified-note .glyph { width: 14px; height: 14px; flex: 0 0 auto; }

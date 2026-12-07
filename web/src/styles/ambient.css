@@ -1,0 +1,19 @@
+/* Animated background: soft teal light that drifts slowly behind the chat.
+   Transform and opacity only, so it stays on the compositor. Off with "Animated background",
+   "Reduce motion" or the system reduced-motion setting (the glow then stays still). */
+main { isolation: isolate; }
+.ambient { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; contain: strict; }
+.ambient span { position: absolute; border-radius: 50%; filter: blur(72px); opacity: var(--ambient-opacity, .18); will-change: transform; }
+.ambient .a1 { width: 46vmax; height: 46vmax; top: -18vmax; left: -10vmax; background: radial-gradient(circle, var(--accent) 0%, transparent 68%); animation: ambient-a 28s ease-in-out infinite alternate; }
+.ambient .a2 { width: 38vmax; height: 38vmax; right: -14vmax; top: 18%; background: radial-gradient(circle, #22d3ee 0%, transparent 68%); animation: ambient-b 34s ease-in-out infinite alternate; }
+.ambient .a3 { width: 34vmax; height: 34vmax; left: 22%; bottom: -20vmax; background: radial-gradient(circle, #34d399 0%, transparent 68%); animation: ambient-c 40s ease-in-out infinite alternate; opacity: calc(var(--ambient-opacity, .18) * .7); }
+:root[data-theme="dark"] { --ambient-opacity: .28; }
+
+@keyframes ambient-a { to { transform: translate3d(14vw, 10vh, 0) scale(1.15); } }
+@keyframes ambient-b { to { transform: translate3d(-16vw, -8vh, 0) scale(.9); } }
+@keyframes ambient-c { to { transform: translate3d(10vw, -12vh, 0) scale(1.1); } }
+
+:root[data-background-motion="false"] .ambient span,
+:root[data-reduced-motion="true"] .ambient span { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .ambient span { animation: none; } }
+@media print { .ambient { display: none; } }

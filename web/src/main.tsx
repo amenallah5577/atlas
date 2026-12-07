@@ -7,6 +7,7 @@ import { loadHistory } from './state/actions';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/shell.css';
+import './styles/ambient.css';
 import './styles/sidebar.css';
 import './styles/composer.css';
 import './styles/transcript.css';

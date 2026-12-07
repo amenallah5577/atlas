@@ -13,6 +13,10 @@ import { busy, focusComposer, getState, setState, useApp } from './state/store';
 const AuthDialog = lazy(() => import('./features/account/AuthDialog').then(module => ({ default: module.AuthDialog })));
 const SettingsDialog = lazy(() => import('./features/settings/SettingsDialog'));
 
+function Ambient() {
+    return <div className="ambient" aria-hidden="true"><span className="a1" /><span className="a2" /><span className="a3" /></div>;
+}
+
 function Topbar() {
     const mobile = useMobile();
     const open = useApp(state => mobile ? state.mobileLibraryOpen : state.libraryOpen);
@@ -126,6 +130,7 @@ export function App() {
             <Sidebar />
             <button className="backdrop" id="backdrop" type="button" aria-label="Close conversation history" hidden={!mobileOpen} onClick={() => setLibrary(false)} />
             <main inert={mobileOpen}>
+                <Ambient />
                 <Topbar />
                 <div className="viewport" id="viewport">
                     <div className="content">

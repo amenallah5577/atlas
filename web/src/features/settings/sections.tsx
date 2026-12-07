@@ -30,6 +30,7 @@ export function Appearance() {
         <Title title="Appearance" description="Make Atlas comfortable for you." />
         <Preference label="Theme" description="Follow your device or choose a light or dark appearance." name="theme" choices={[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']]} />
         <Preference label="Text size" description="Adjust the size of conversation text." name="textSize" choices={[['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]} />
+        <Preference label="Animated background" description="Let soft color drift slowly behind your conversations." name="backgroundMotion" />
         <Preference label="Reduce motion" description="Keep transitions and movement to a minimum." name="reducedMotion" />
     </>;
 }

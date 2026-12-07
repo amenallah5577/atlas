@@ -232,7 +232,6 @@ function fixtureApp() {
     app.use(express.json());
     app.use('/api/atlas', createAtlasRouter({ store: fixtureStore(), clients, env: { SESSION_SECRET: 'fixture-only-secret' } }));
     app.use(express.static('public'));
-    app.get('/atlas', (req, res) => res.sendFile(require('node:path').resolve('public/atlas.html')));
     return { app, clients };
 }
 

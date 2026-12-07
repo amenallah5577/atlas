@@ -34,7 +34,7 @@ function Progress() {
     useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
     return (
         <div className="progress" id="progress-stage" role="status">
-            {run.stage || 'Preparing the reply'}
+            <span className="stage">{run.stage || 'Preparing the reply'}</span>
             <span className="source-count">{run.sources ? run.sources + ' sources' : null}</span>
             <span className="elapsed">{run.started ? Math.max(0, Math.floor((now - run.started) / 1000)) + 's' : null}</span>
         </div>

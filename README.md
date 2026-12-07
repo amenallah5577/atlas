@@ -79,7 +79,7 @@ npm run build
 npm start
 ```
 
-To work on the interface, run `npm start` and `npm run dev:web` side by side, then open the Vite address it prints; it proxies `/api` to the server on port 3000. Without a build, `/atlas` serves the classic interface.
+To work on the interface, run `npm start` and `npm run dev:web` side by side, then open the Vite address it prints; it proxies `/api` to the server on port 3000. Without a build, `/atlas` shows an "updating" page; run `npm run build` first.
 
 Open **[http://127.0.0.1:3000/atlas](http://127.0.0.1:3000/atlas)**. Use the same origin in `ATLAS_PUBLIC_URL` and your OAuth callback settings.
 

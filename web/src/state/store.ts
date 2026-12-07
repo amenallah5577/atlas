@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import type { Chat, ChatSummary, LibraryDocument, Message, Parental, Preferences, Project, Report, Reference, Listing, User } from '../api/types';
+import type { AccountData, Chat, ChatSummary, LibraryDocument, Message, Parental, Preferences, Project, Report, Reference, Listing, User } from '../api/types';
 import { parentalDefaults, preferenceDefaults } from '../api/types';
 import type { Depth } from '../lib/depth';
 
@@ -53,6 +53,8 @@ export interface AppState {
     mobileLibraryOpen: boolean;
     dialog: Dialog | null;
     verification: { id: string; email: string; resendAt: number } | null;
+    /** Settings data from GET /account for the signed-in user. */
+    account: AccountData | null;
     focusComposer: number;
 }
 
@@ -64,7 +66,7 @@ let state: AppState = {
     text: '', mode: 'auto', filters: {}, file: null, documents: [], depth: 'quick', clientId: null,
     run: null, submitting: false, draft: null,
     feedback: '', preferences: { ...preferenceDefaults }, parental: { ...parentalDefaults },
-    libraryOpen: storedLibrary(), mobileLibraryOpen: false, dialog: null, verification: null, focusComposer: 0
+    libraryOpen: storedLibrary(), mobileLibraryOpen: false, dialog: null, verification: null, account: null, focusComposer: 0
 };
 const listeners = new Set<() => void>();
 

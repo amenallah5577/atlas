@@ -89,7 +89,7 @@ app.get('/api/profile', profileMiddleware, (req, res) => {
     res.json({ mode: req.profile.mode });
 });
 
-serveAtlasPages(app, { webDir: path.join(__dirname, 'dist', 'web'), classicPage: path.join(__dirname, 'public', 'atlas.html') });
+serveAtlasPages(app, { webDir: path.join(__dirname, 'dist', 'web') });
 const atlasRouter = require('./atlas/router').createAtlasRouter({ profileMiddleware });
 app.use('/api/atlas', atlasRouter);
 app.get(['/atlas/admin', '/atlas-admin.html'], atlasRouter.ownerPage, (error, req, res, next) => {

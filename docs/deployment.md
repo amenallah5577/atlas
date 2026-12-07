@@ -41,7 +41,7 @@ Library documents are stored in MongoDB with their extracted text: at most 25 do
 
 The chat interface is a React + Vite app in `web/`. `npm run build` compiles it into `dist/web` (ignored by Git), and runs automatically after every `npm ci` or `npm install` through the `postinstall` script. Vite and React are regular dependencies for that reason, so the existing `npm ci --omit=dev` build command on Render produces the interface with no dashboard change. Express serves it at `/atlas` (and at `/` when `ATLAS_STANDALONE=true`) with `Cache-Control: no-cache`, and serves the fingerprinted files under `/app/assets/` as immutable for a year.
 
-If `dist/web` is missing, `/atlas` falls back to the classic interface, so a deploy never shows a blank page. The classic interface also stays at `/atlas/classic` as a rollback until the redesign replaces it. After a deploy, `/atlas` should load `/app/assets/index-….js`.
+If `dist/web` is missing, `/atlas` answers 503 with a short "Atlas is updating" page, so a deploy never shows a blank screen. The initial JavaScript must stay under 150 KB gzip; `npm run budget` checks it after a build. After a deploy, `/atlas` should load `/app/assets/index-….js`.
 
 ## Verify and update
 

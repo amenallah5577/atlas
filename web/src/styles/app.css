@@ -1,2 +1,0 @@
-/* The React root takes no box, so the sidebar and main stay direct grid items of <body> as in the classic layout. */
-#root { display: contents; }

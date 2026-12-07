@@ -1,0 +1,87 @@
+/* One sheet style for every dialog. */
+.sheet { width: min(480px, calc(100vw - 32px)); max-height: min(720px, calc(100dvh - 48px)); padding: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-lg); overflow: auto; }
+.sheet[open] { animation: pop var(--base) var(--ease); }
+.sheet::backdrop { background: rgb(0 0 0 / .35); backdrop-filter: blur(2px); animation: fade var(--base) var(--ease); }
+.sheet > :not(.dialog-heading) { margin-left: 20px; margin-right: 20px; }
+.sheet > :last-child { margin-bottom: 20px; }
+.dialog-heading { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 12px 10px 20px; background: var(--surface); }
+.dialog-heading h2 { display: flex; align-items: center; gap: 10px; font-size: 1.02rem; }
+.dialog-heading h2 .glyph { width: 18px; height: 18px; color: var(--muted); }
+.dialog-note { color: var(--muted); font-size: .86rem; }
+.dialog-note:empty { display: none; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.filter-fields { display: grid; gap: 14px; margin-top: 16px; }
+.filter-fields label { display: grid; gap: 6px; font-size: .84rem; font-weight: 550; text-transform: capitalize; }
+.filter-fields label .glyph { display: none; }
+.project-fields label { text-transform: none; }
+.project-fields textarea { resize: vertical; }
+
+.drawer { width: min(520px, 100vw); height: 100dvh; max-height: none; margin: 0 0 0 auto; border-width: 0 0 0 1px; border-radius: 0; }
+.drawer[open] { animation: slide-in var(--base) var(--ease); }
+#evidence-content { display: grid; gap: 12px; }
+#evidence-content h3 { font-size: 1rem; }
+#evidence-content > p { color: var(--muted); font-size: .82rem; }
+#evidence-content blockquote { margin: 0; padding: 12px 14px; border-left: 2px solid var(--accent); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--panel); font-size: .9rem; line-height: 1.65; }
+
+.comparison { width: min(960px, calc(100vw - 32px)); }
+.compare-stack { display: none; }
+.compare-card { border: 1px solid var(--line); border-radius: var(--r-md); }
+.compare-card h3 { padding: 12px 16px 0; font-size: .95rem; }
+#comparison-content tbody th { color: var(--muted); font-weight: 500; text-transform: capitalize; }
+
+.action-list { display: grid; gap: 2px; margin-top: 4px; }
+.action-list .quiet { justify-content: flex-start; min-height: 40px; }
+.action-list .glyph { color: var(--muted); }
+.move-project { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; font-size: .9rem; font-weight: 500; }
+.move-project .glyph { color: var(--muted); }
+.move-project select { flex: 1; min-height: 32px; }
+
+.documents-list { display: grid; gap: 6px; margin-top: 14px; }
+.document-row { display: flex; align-items: center; gap: 8px; padding: 8px 6px 8px 12px; border: 1px solid var(--line); border-radius: var(--r-md); }
+.document-row label { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; cursor: pointer; }
+.document-info { display: grid; min-width: 0; }
+.document-info strong { overflow: hidden; font-size: .88rem; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.document-info small { color: var(--muted); font-size: .76rem; }
+
+/* Sign in */
+#account-dialog { width: min(420px, calc(100vw - 32px)); }
+.auth-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }
+.auth-switch .quiet { min-height: 32px; color: var(--muted); font-size: .84rem; }
+.auth-switch .quiet[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .08), 0 0 0 1px var(--line); }
+.auth-switch .glyph { width: 15px; height: 15px; }
+#account-mount { display: grid; gap: 14px; margin-top: 16px; }
+.provider-grid { display: grid; gap: 8px; }
+.provider-button { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 40px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); font-size: .88rem; font-weight: 550; transition: border-color var(--fast) var(--ease), background var(--fast) var(--ease); }
+.provider-button:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-2); }
+.provider-connected { color: var(--accent); }
+.provider-mark { width: 18px; height: 18px; }
+.provider-availability, .auth-help, .auth-hint, .verification-description { color: var(--muted); font-size: .8rem; }
+.provider-availability { margin-top: 8px; text-align: center; }
+.auth-divider { display: flex; align-items: center; gap: 12px; color: var(--subtle); font-size: .76rem; }
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.auth-form { display: grid; gap: 12px; }
+.auth-form h3 { font-size: .9rem; }
+.auth-field { display: grid; gap: 6px; font-size: .84rem; font-weight: 550; }
+.auth-status:empty { display: none; }
+.auth-status { padding: 8px 12px; border-radius: var(--r-sm); background: var(--surface-2); font-size: .84rem; }
+.auth-submit { width: 100%; min-height: 40px; }
+.terms-choice { display: flex; align-items: center; gap: 10px; font-size: .84rem; }
+.verification-code { font: 600 1.3rem/1 var(--mono) !important; letter-spacing: .4em; text-align: center; }
+.verification-actions { display: flex; justify-content: space-between; gap: 8px; }
+.account-email { color: var(--muted); font-size: .88rem; }
+.admin-dashboard-link { text-decoration: none; }
+.signout-button { justify-self: start; }
+
+@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+@keyframes slide-in { from { transform: translateX(24px); opacity: 0; } }
+@keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } }
+
+@media (max-width: 800px) {
+    .sheet, .comparison, #account-dialog { width: 100vw; max-width: 100vw; max-height: 92dvh; margin: auto 0 0; border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding-bottom: env(safe-area-inset-bottom); }
+    .sheet[open] { animation: sheet-up var(--base) var(--ease); }
+    .drawer { height: 92dvh; margin: auto 0 0; border-width: 1px 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; }
+    .dialog-heading .icon, .dialog-actions button { min-height: 44px; }
+    .dialog-heading .icon { width: 44px; }
+    #comparison-content table { display: none; }
+    .compare-stack { display: grid; gap: 10px; }
+}

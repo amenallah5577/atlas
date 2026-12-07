@@ -8,6 +8,11 @@ import { ask, submit } from '../../state/actions';
 import { feedback, setState } from '../../state/store';
 import { answerText } from '../export/export';
 
+/** A short origin label for a source: its host name, or the document type for uploaded files. */
+export function sourceDomain(url?: string, type?: string) {
+    try { return new URL(url || '').hostname.replace(/^www./, ''); } catch { return type ? type.toUpperCase() : ''; }
+}
+
 export function ExternalLink({ text, href }: { text: string; href?: string }) {
     const url = safeUrl(href);
     if (!url) return null;
@@ -81,7 +86,7 @@ export function Report({ message, last, idle, archived }: { message: Message; la
                 <p className="calculation" key={'c' + index}>{calculation.text}{(calculation.inputs || []).map((input, i) => <Cite key={i} report={report} reference={input} />)}</p>
             ))}
             {(report.assessments || []).map((assessment, index) => (
-                <p className="assessment" key={'a' + index}>{(assessment.conflict ? 'Sources disagree: ' : 'Atlas assessment: ') + assessment.text}
+                <p className={'assessment' + (assessment.conflict ? ' conflict' : '')} key={'a' + index}>{(assessment.conflict ? 'Sources disagree: ' : 'Atlas assessment: ') + assessment.text}
                     {assessment.evidence.map((reference, i) => <Cite key={i} report={report} reference={reference} />)}</p>
             ))}
             {report.findings.length > 0 && (
@@ -92,10 +97,21 @@ export function Report({ message, last, idle, archived }: { message: Message; la
                 <>
                     <details className="sources">
                         <summary><Icon name="file" />{'Sources · ' + report.sources.length}</summary>
-                        {report.sources.map((source, index) => (
-                            <IconButton key={index} icon="file" label={(index + 1) + '. ' + source.title}
-                                onClick={() => setState({ dialog: { type: 'evidence', report, reference: { source: index + 1 } } })} />
-                        ))}
+                        <div className="source-list">
+                            {report.sources.map((source, index) => {
+                                const domain = sourceDomain(source.url, source.type);
+                                return (
+                                    <button key={index} type="button" className="source-chip" aria-label={'Source ' + (index + 1) + ': ' + source.title}
+                                        onClick={() => setState({ dialog: { type: 'evidence', report, reference: { source: index + 1 } } })}>
+                                        <span className="source-initial" aria-hidden="true">{index + 1}</span>
+                                        <span className="source-text">
+                                            <span className="source-title">{source.title}</span>
+                                            <span className="source-domain">{[domain, dateLabel(source.publishedAt || source.checkedAt)].filter(Boolean).join(' · ')}</span>
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
                     </details>
                     <section className="print-sources">
                         <h3>Sources</h3>
@@ -134,7 +150,7 @@ export function AnswerMethod({ report }: { report: ReportData }) {
     const models = [...new Set((report.usage?.models || []).map(item => item.provider + ' / ' + item.model))];
     return (
         <details className="answer-method">
-            <summary>{(report.depth === 'detailed' ? 'Detailed' : 'Quick') + (reviewed ? ' · Evidence reviewed' : report.verification?.status === 'partial' ? ' · Review incomplete' : '')}</summary>
+            <summary>How this was answered <span className="method-tag">{(report.depth === 'detailed' ? 'Detailed' : 'Quick') + (reviewed ? ' · Evidence reviewed' : report.verification?.status === 'partial' ? ' · Review incomplete' : '')}</span></summary>
             {models.length > 0 && <p>{'Models used: ' + models.join(', ')}</p>}
             <p>{(report.usage?.calls || 0) + ' model call(s)' + (report.sources?.length ? ' · ' + (report.usage?.searches || 0) + ' search(es) · ' + report.sources.length + ' saved source(s)' : '')}</p>
             {report.usage?.gapQuery && <p>{'Looked up a missing detail: ' + report.usage.gapQuery}</p>}

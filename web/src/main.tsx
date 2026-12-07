@@ -1,11 +1,17 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import '@fontsource-variable/inter';
 import { App } from './App';
 import { applyPreferences, cachedPreferences, initializeAccountAccess, startBreakReminder } from './state/account';
 import { loadHistory } from './state/actions';
-import './styles/atlas.css';
-import './styles/account.css';
-import './styles/app.css';
+import './styles/tokens.css';
+import './styles/base.css';
+import './styles/shell.css';
+import './styles/sidebar.css';
+import './styles/composer.css';
+import './styles/transcript.css';
+import './styles/dialogs.css';
+import './styles/settings.css';
 
 applyPreferences(cachedPreferences(null));
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

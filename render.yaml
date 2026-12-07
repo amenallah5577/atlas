@@ -23,15 +23,15 @@ services:
         value: mongodb
       - key: ATLAS_LLM_PROVIDER
         value: groq
-      - key: ATLAS_GROQ_QUICK_MODEL
-        value: openai/gpt-oss-20b
-      - key: ATLAS_GROQ_DETAILED_MODEL
-        value: openai/gpt-oss-120b
       - key: SESSION_SECRET
         generateValue: true
       - key: MONGODB_URI
         sync: false
       - key: ATLAS_GROQ_API_KEY
+        sync: false
+      - key: ATLAS_GEMINI_API_KEY
+        sync: false
+      - key: ATLAS_OPENROUTER_API_KEY
         sync: false
       - key: ATLAS_TAVILY_API_KEY
         sync: false

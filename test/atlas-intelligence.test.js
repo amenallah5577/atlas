@@ -12,8 +12,8 @@ test('Groq selects genuinely different quick/detailed models, effort, and output
  const clients=providerClients({env:{ATLAS_FREE_PROVIDERS_CONFIRMED:'true',ATLAS_GROQ_API_KEY:'fixture'},store:quota,request:async(url,o)=>{requests.push(JSON.parse(o.body));return ok({choices:[{message:{content:'Answer'},finish_reason:'stop'}],usage:{total_tokens:10}});}});
  const q=await clients.complete(messages,false,signal(),{depth:'quick'});
  const d=await clients.complete(messages,false,signal(),{depth:'detailed'});
- assert.equal(q.model,'openai/gpt-oss-20b');assert.equal(d.model,'openai/gpt-oss-120b');
- assert.equal(requests[0].reasoning_effort,'low');assert.equal(requests[1].reasoning_effort,'high');
+ assert.equal(q.model,'qwen/qwen3.8-27b');assert.equal(d.model,'openai/gpt-oss-120b');
+ assert.equal(requests[0].reasoning_format,'hidden');assert.equal(requests[1].reasoning_effort,'high');
  assert.ok(requests[1].max_completion_tokens>requests[0].max_completion_tokens);
  assert.equal(quota.reservations.length,8);assert.equal(requests.some(r=>r.models||r.tools),false);
 });
@@ -47,67 +47,68 @@ test('paid, missing, malformed, or nonzero model pricing fails closed before inf
  for(const pricing of [{prompt:'0.01',completion:'0'},{prompt:'0',completion:'0',request:'1'},{prompt:null,completion:'0'},{prompt:'',completion:'0'},{completion:'0'}]){
  const {client,sent}=openRouter(pricing);await assert.rejects(client.complete(messages,false,signal()),{status:503});assert.equal(sent.length,0);}
  const {client,sent}=openRouter(undefined,{ATLAS_OPENROUTER_QUICK_MODEL:'some/paid-model'});
- await assert.rejects(client.complete(messages,false,signal()),{status:503});assert.equal(sent.length,0);
+ await client.complete(messages,false,signal());assert.ok(sent.every(body=>body.model!=='some/paid-model'));
 });
 
-test('rate limits do not route to another provider or make an automatic retry',async()=>{
- let calls=0;const client=providerClients({env:{ATLAS_FREE_PROVIDERS_CONFIRMED:'true',ATLAS_GROQ_API_KEY:'fixture'},store:store(),request:async()=>{calls++;return{ok:false,status:429,headers:{get:()=> '30'}};}});
- await assert.rejects(client.complete(messages,false,signal()),{status:429});await assert.rejects(client.complete(messages,false,signal()),{status:429});assert.equal(calls,1);
+test('rate limits move to the next free model without waiting, then cool down', async () => {
+    let calls = 0; const sent = [];
+    const client = providerClients({ env: { ATLAS_FREE_PROVIDERS_CONFIRMED: 'true', ATLAS_GROQ_API_KEY: 'fixture' }, store: store(), request: async (url, o) => {
+        calls++; sent.push(JSON.parse(o.body).model); return { ok: false, status: 429, headers: { get: () => '30' } }; } });
+    const error = await client.complete(messages, false, signal()).catch(value => value);
+    assert.equal(error.status, 429); assert.doesNotMatch(error.message, /free|allowance|wait/i);
+    assert.deepEqual(sent, ['qwen/qwen3.8-27b', 'openai/gpt-oss-20b']);
+    await assert.rejects(client.complete(messages, false, signal()), { status: 429 });
+    assert.equal(calls, 2, 'cooling models are skipped without another provider request');
 });
 
-test('Detailed waits once for a local minute reservation before sending a provider request', async () => {
-    let requests = 0, tokenAttempts = 0;
-    const stages = [], reservations = [];
+test('a busy Groq model fails over to Gemini, then OpenRouter, with zero-price checks', async () => {
+    const urls = [], bodies = [];
+    const pricing = { prompt: '0', completion: '0', request: '0' };
+    const client = providerClients({ env: { ATLAS_FREE_PROVIDERS_CONFIRMED: 'true', ATLAS_GROQ_API_KEY: 'g', ATLAS_GEMINI_API_KEY: 'm', ATLAS_OPENROUTER_API_KEY: 'o' }, store: store(),
+        request: async (url, o) => {
+            if (url.endsWith('/models')) return ok({ data: [{ id: DEFAULTS.openrouter.detailed, pricing, supported_parameters: ['reasoning'] }] });
+            urls.push(url); bodies.push(JSON.parse(o.body));
+            if (url.includes('groq')) return { ok: false, status: 429, headers: { get: () => '60' } };
+            if (url.includes('googleapis')) return { ok: false, status: 503, headers: { get: () => null } };
+            return ok({ choices: [{ message: { content: 'Thoughtful answer' }, finish_reason: 'stop' }] });
+        } });
+    const result = await client.complete(messages, false, signal(), { depth: 'detailed' });
+    assert.equal(result.content, 'Thoughtful answer'); assert.equal(result.provider, 'openrouter'); assert.equal(result.model, DEFAULTS.openrouter.detailed);
+    assert.ok(urls[0].includes('groq')); assert.equal(bodies[0].model, 'openai/gpt-oss-120b');
+    assert.deepEqual(bodies.at(-1).provider, { allow_fallbacks: false, max_price: { prompt: 0, completion: 0 } });
+    const quick = await client.complete(messages, false, signal(), { depth: 'quick' }).catch(value => value);
+    assert.ok(bodies.some(body => body.model === DEFAULTS.gemini.quick || body.model === DEFAULTS.gemini.detailed) || quick.status === 429);
+});
+
+test('Gemini uses its OpenAI-compatible endpoint with room for thinking', async () => {
+    let call;
+    const client = providerClients({ env: { ATLAS_FREE_PROVIDERS_CONFIRMED: 'true', ATLAS_GEMINI_API_KEY: 'm' }, store: store(),
+        request: async (url, o) => { call = { url, body: JSON.parse(o.body), auth: o.headers.Authorization }; return ok({ choices: [{ message: { content: 'Hi' } }] }); } });
+    const result = await client.complete(messages, false, signal(), { depth: 'quick' });
+    assert.equal(result.model, DEFAULTS.gemini.quick);
+    assert.ok(call.url.startsWith('https://generativelanguage.googleapis.com/'));
+    assert.equal(call.auth, 'Bearer m'); assert.ok(call.body.max_tokens > 1200);
+});
+
+test('a local minute limit skips to the next model instead of waiting', async () => {
+    const sent = [];
     const clients = providerClients({
         env: { ATLAS_FREE_PROVIDERS_CONFIRMED: 'true', ATLAS_GROQ_API_KEY: 'fixture' },
-        store: { async reserve(name, window) {
-            reservations.push(name);
-            if (window === 'minute' && name.endsWith('-tokens') && ++tokenAttempts === 1) {
-                throw new AtlasError(429, 'Minute limit', 0.001);
-            }
-        } },
-        request: async () => {
-            requests++;
-            return ok({ choices: [{ message: { content: 'Reviewed answer' } }] });
-        }
+        store: { async reserve(name, window) { if (window === 'minute' && name.startsWith('groq-openai/gpt-oss-120b-')) throw new AtlasError(429, 'Minute limit', 30); } },
+        request: async (url, o) => { sent.push(JSON.parse(o.body).model); return ok({ choices: [{ message: { content: 'Reviewed answer' } }] }); }
     });
-    await clients.complete(messages, true, signal(), { depth: 'detailed', purpose: 'review', onWait: value => {
-        assert.equal(requests, 0);
-        stages.push(value);
-    } });
-    assert.equal(requests, 1);
-    assert.equal(stages.length, 1);
-    assert.ok(reservations.every(name => name.startsWith('groq-openai/gpt-oss-120b-')));
+    const result = await clients.complete(messages, true, signal(), { depth: 'detailed', purpose: 'review' });
+    assert.equal(result.content, 'Reviewed answer');
+    assert.deepEqual(sent, ['qwen/qwen3.8-27b']);
 });
 
-test('cancelling a free-quota wait prevents the provider request', async () => {
+test('cancelling a run stops the provider request', async () => {
     const controller = new AbortController();
-    let requests = 0;
     const clients = providerClients({
-        env: { ATLAS_FREE_PROVIDERS_CONFIRMED: 'true', ATLAS_GROQ_API_KEY: 'fixture' },
-        store: { async reserve() { throw new AtlasError(429, 'Minute limit', 30); } },
-        request: async () => { requests++; throw new Error('Unexpected inference'); }
+        env: { ATLAS_FREE_PROVIDERS_CONFIRMED: 'true', ATLAS_GROQ_API_KEY: 'fixture' }, store: store(),
+        request: async (url, o) => { controller.abort(); o.signal.throwIfAborted(); throw new Error('Unexpected'); }
     });
-    await assert.rejects(clients.complete(messages, true, controller.signal, {
-        depth: 'detailed', onWait: () => controller.abort()
-    }), { name: 'AbortError' });
-    assert.equal(requests, 0);
-});
-
-test('Quick evidence repair can wait for a local minute limit while its run remains cancelable', async () => {
-    let tokenAttempts = 0, requests = 0, waits = 0;
-    const clients = providerClients({
-        env: { ATLAS_FREE_PROVIDERS_CONFIRMED: 'true', ATLAS_GROQ_API_KEY: 'fixture' },
-        store: { async reserve(name, window) {
-            if (window === 'minute' && name.endsWith('-tokens') && ++tokenAttempts === 1) {
-                throw new AtlasError(429, 'Minute limit', .001);
-            }
-        } },
-        request: async () => { requests++; return ok({ choices: [{ message: { content: 'Repaired answer' } }] }); }
-    });
-    await clients.complete(messages, true, signal(), { depth: 'quick', purpose: 'repair', onWait: () => waits++ });
-    assert.equal(waits, 1);
-    assert.equal(requests, 1);
+    await assert.rejects(clients.complete(messages, false, controller.signal, { depth: 'detailed' }), { name: 'AbortError' });
 });
 
 test('long Groq chats trim older context and preserve the current question', async () => {
@@ -160,7 +161,8 @@ test('eight long research pages fit Groq prompts while retaining full saved pass
                 url: 'https://evidence.example.org/' + (++page), title: 'A documented battery test', raw_content: passage + '\n\n' + passage
             })) });
             bodies.push(body);
-            return ok({ choices: [{ message: { content: body.model.endsWith('20b') ? JSON.stringify({ queries: ['battery test', 'battery methodology', 'battery limitations'] }) : candidate() } }] });
+            const planning = body.messages[0].content.startsWith('Return JSON only: {"queries"');
+            return ok({ choices: [{ message: { content: planning ? JSON.stringify({ queries: ['battery test', 'battery methodology', 'battery limitations'] }) : candidate() } }] });
         }
     });
     const report = await run('detailed', clients);
@@ -180,9 +182,9 @@ test('a review quota failure retains validated findings and marks the review inc
  assert.equal(report.verification.status,'partial');assert.equal(report.usage.calls,3);assert.equal(report.findings[0].text,'14 hours');
 });
 
-test('repair and review share one call budget; repairs cannot create a fourth model call',async()=>{
+test('repair and review share one bounded call budget',async()=>{
  const {clients,record}=workflows({repair:true});const report=await run('detailed',clients);
- assert.deepEqual(record.calls.map(c=>c.purpose),['plan','answer','repair']);assert.equal(report.verification.status,'partial');assert.equal(report.usage.calls,3);
+ assert.deepEqual(record.calls.map(c=>c.purpose),['plan','answer','repair','review']);assert.ok(report.usage.calls<=5);
 });
 
 test('claims stripped by evidence validation get one bounded repair instead of an empty success', async () => {
@@ -201,18 +203,19 @@ test('claims stripped by evidence validation get one bounded repair instead of a
     assert.equal(report.findings[0].text, '14 hours');
 });
 
-test('an explicitly unsupported answer does not force a second inference', async () => {
+test('an unsupported research answer still replies, marked as not verified', async () => {
     const { clients, record } = workflows();
-    clients.complete = async () => { record.calls.push({ purpose: 'answer' }); return { content: '{"findings":[],"assessments":[],"listings":[]}' }; };
+    clients.complete = async (prompt, structured) => { record.calls.push({ purpose: 'answer' }); return { content: structured ? '{"findings":[],"assessments":[],"listings":[]}' : 'A helpful general answer.' }; };
     const report = await run('quick', clients);
-    assert.equal(report.usage.calls, 1);
-    assert.match(report.text, /could not establish/);
+    assert.equal(report.usage.calls, 2);
+    assert.equal(report.text, 'A helpful general answer.');
+    assert.equal(report.verification.status, 'unverified'); assert.equal(report.sources.length, 0);
 });
 
 test('both chat modes use one model call and no search, with different instructions',async()=>{
  const q=workflows(),d=workflows();await run('quick',q.clients,'chat');await run('detailed',d.clients,'chat');
  assert.equal(q.record.searches.length+d.record.searches.length,0);assert.equal(q.record.calls.length,1);assert.equal(d.record.calls.length,1);
- assert.match(q.record.calls[0].prompt[0].content,/concisely/);assert.match(d.record.calls[0].prompt[0].content,/edge cases/);
+ assert.match(q.record.calls[0].prompt[0].content,/Keep it short/);assert.match(d.record.calls[0].prompt[0].content,/edge cases/);
 });
 
 test('Detailed follow-ups reuse existing evidence and add review without another web search',async()=>{
@@ -240,4 +243,17 @@ test('HTTP mode choice reaches the server router, ignores browser model override
  for(let n=0;n<40;n++){const run=await api('/runs/'+result.data.run);if(run.data.state!=='running')break;await new Promise(r=>setTimeout(r,10));}
  const saved=(await api('/conversations/'+chat.id)).data.messages.at(-1).report;assert.equal(saved.depth,depth);assert.equal(saved.usage.models[0].model,depth==='quick'?'small-free':'large-free');const before=records.length;await api('/conversations/'+chat.id);assert.equal(records.length,before);assert.equal(records.at(-1).model,undefined);}
  assert.equal(records.length,2);
+});
+
+test('a rejected optional setting is retried without it on the same model', async () => {
+    const bodies = [];
+    const client = providerClients({ env: { ATLAS_FREE_PROVIDERS_CONFIRMED: 'true', ATLAS_GEMINI_API_KEY: 'm' }, store: store(), request: async (url, o) => {
+        const body = JSON.parse(o.body); bodies.push(body);
+        if (body.reasoning_effort) return { ok: false, status: 400, headers: { get: () => null }, text: async () => 'Unknown name "reasoning_effort"' };
+        if (body.response_format) return { ok: false, status: 400, headers: { get: () => null }, text: async () => 'response_format is not supported' };
+        return ok({ choices: [{ message: { content: '{"ok":true}' } }] });
+    } });
+    const result = await client.complete(messages, true, signal(), { depth: 'quick', purpose: 'answer' });
+    assert.equal(result.content, '{"ok":true}'); assert.equal(bodies.length, 3);
+    assert.ok(bodies.every(body => body.model === bodies[0].model));
 });

@@ -486,7 +486,7 @@ function createStore(env = process.env) {
                     if (error.code !== 11000) throw error;
                 }
             }
-            throw new AtlasError(429, 'Atlas has reached its free usage allowance for this ' + window + '.',
+            throw new AtlasError(429, 'Atlas has reached its usage limit for this ' + window + '. Please try again later.',
                 Math.ceil((end - now.getTime()) / 1000));
         }
     };

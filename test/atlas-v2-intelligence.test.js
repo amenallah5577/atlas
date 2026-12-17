@@ -119,7 +119,7 @@ test('Groq research sends a strict schema and reserves schema token overhead wit
     const clients = providerClients({ env: { ATLAS_FREE_PROVIDERS_CONFIRMED: 'true', ATLAS_GROQ_API_KEY: 'fixture', ATLAS_INTELLIGENCE_V2: 'true' }, store: { async reserve(...args) { reservations.push(args); } },
         request: async (url, options) => { body = JSON.parse(options.body); return { ok: true, json: async () => ({ choices: [{ message: { content: answer() } }] }) }; } });
     const schema = evidenceSchema(['title', 'employer']);
-    await clients.complete([{ role: 'user', content: 'Inspect this evidence.' }], true, signal(), { schema, purpose: 'answer' });
+    await clients.complete([{ role: 'user', content: 'Inspect this evidence.' }], true, signal(), { schema, purpose: 'answer', depth: 'detailed' });
     assert.equal(body.response_format.type, 'json_schema'); assert.equal(body.response_format.json_schema.strict, true);
     assert.equal(body.tools, undefined); assert.equal(body.stream, undefined);
     assert.ok(reservations.find(([name]) => name.endsWith('-tokens'))[2] > body.max_completion_tokens + 100);

@@ -129,6 +129,9 @@ export function Report({ message, last, idle, archived }: { message: Message; la
                     {report.followUps.map(question => <button type="button" className="followup" key={question} onClick={() => ask(question)}>{question}</button>)}
                 </div>
             ) : null}
+            {report.verification?.status === 'unverified' && (
+                <p className="unverified-note"><Icon name="globe" />Not verified against current sources. Check anything time-sensitive.</p>
+            )}
             <div className="answer-tools">
                 <IconButton icon="copy" label="Copy" onClick={() => copyAnswer(message)} />
                 {idle && ['jobs', 'marketplace', 'research'].includes(report.kind) ? <IconButton icon="refresh" label="Refresh research" onClick={() => submit(message.id)} />
@@ -150,7 +153,7 @@ export function AnswerMethod({ report }: { report: ReportData }) {
     const models = [...new Set((report.usage?.models || []).map(item => item.provider + ' / ' + item.model))];
     return (
         <details className="answer-method">
-            <summary>How this was answered <span className="method-tag">{(report.depth === 'detailed' ? 'Detailed' : 'Quick') + (reviewed ? ' · Evidence reviewed' : report.verification?.status === 'partial' ? ' · Review incomplete' : '')}</span></summary>
+            <summary>How this was answered <span className="method-tag">{(report.depth === 'detailed' ? 'Detailed' : 'Quick') + (reviewed ? ' · Evidence reviewed' : report.verification?.status === 'partial' ? ' · Review incomplete' : report.verification?.status === 'unverified' ? ' · Not verified' : '')}</span></summary>
             {models.length > 0 && <p>{'Models used: ' + models.join(', ')}</p>}
             <p>{(report.usage?.calls || 0) + ' model call(s)' + (report.sources?.length ? ' · ' + (report.usage?.searches || 0) + ' search(es) · ' + report.sources.length + ' saved source(s)' : '')}</p>
             {report.usage?.gapQuery && <p>{'Looked up a missing detail: ' + report.usage.gapQuery}</p>}

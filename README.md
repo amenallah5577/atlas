@@ -126,22 +126,29 @@ ATLAS_TAVILY_API_KEY=your-free-tier-tavily-key
 ATLAS_FREE_PROVIDERS_CONFIRMED=true
 ```
 
-Quick uses `openai/gpt-oss-20b` with low reasoning effort; Detailed uses `openai/gpt-oss-120b` with high reasoning effort. Detailed also retains more conversation context and allows a larger final answer. Only set the confirmation flag after checking the provider accounts and billing settings. Keys do not disclose an account's billing plan to Atlas; provider-side limits and charges remain controlled by those accounts.
+Quick and Detailed use different models. Atlas tries each list in order and moves to the next model as soon as one is busy, rate-limited or failing, so a reply arrives while any free model is available. It never waits on a limit and never uses a paid model.
+
+| Mode | Tried in order |
+| --- | --- |
+| Quick | Groq `qwen/qwen3.8-27b` → Gemini `gemini-flash-lite-latest` → OpenRouter `google/gemma-4-31b-it:free` → Groq `openai/gpt-oss-20b` → Gemini `gemini-flash-latest` |
+| Detailed (high reasoning) | Groq `openai/gpt-oss-120b` → OpenRouter `nvidia/nemotron-3-ultra-550b-a55b:free` → Gemini `gemini-flash-latest` → then the Quick models |
+
+Providers without a key are skipped. Add `ATLAS_GEMINI_API_KEY` (Google AI Studio, in a project without billing) and `ATLAS_OPENROUTER_API_KEY` for the most reliable service. When a web search cannot back an answer with checkable quotes, Atlas still replies from general knowledge and marks it "Not verified against current sources". Detailed also retains more conversation context and allows a larger final answer. Only set the confirmation flag after checking the provider accounts and billing settings. Keys do not disclose an account's billing plan to Atlas; provider-side limits and charges remain controlled by those accounts.
 
 | Workflow | Search budget | Inspected pages | Model calls | Time budget |
 | --- | --- | --- | --- | --- |
-| Quick chat | None | None | 1 | 60 seconds |
-| Detailed chat | None | None | 1 | 120 seconds |
-| Quick research | 1 | Up to 5 | Up to 2 | 60 seconds |
-| Detailed research | 3 | Up to 8 | Up to 3 | 120 seconds |
+| Quick chat | None | None | 1 to 2 | 60 seconds |
+| Detailed chat | None | None | 2 | 120 seconds |
+| Quick research | 1 | Up to 5 | Up to 3 | 60 seconds |
+| Detailed research | 3 | Up to 8 | Up to 5 | 120 seconds |
 
 Quick research performs a focused search and a source-validated answer. Detailed research plans three complementary angles, synthesizes the evidence, and runs a separate review pass. If review cannot finish, the validated answer is retained with an incomplete-review label. Retries, repair, planning, and review share the workflow budget. Reopening a saved chat does not make a model request. Research also uses application quotas and bounded concurrency; see [Atlas setup](docs/atlas.md) for the operating details.
 
 ### Optional OpenRouter free models
 
-Set `ATLAS_LLM_PROVIDER=openrouter`, `ATLAS_OPENROUTER_API_KEY`, and the free-account confirmation flag. The server accepts only explicit `:free` model IDs, verifies zero pricing against the current model catalogue, and sends a zero-price ceiling with provider fallbacks disabled. Defaults are Gemma 4 26B A4B for Quick and Nemotron 3 Ultra for Detailed; availability can change. See [.env.example](.env.example) for the server-only model settings.
+Set `ATLAS_OPENROUTER_API_KEY` and the free-account confirmation flag. The server accepts only explicit `:free` model IDs, verifies zero pricing against the current model catalogue, and sends a zero-price ceiling with provider fallbacks disabled. If a preferred free model leaves the catalogue, a listed alternate is used; availability can change. See [.env.example](.env.example) for the server-only model settings.
 
-Run `npm run models:check` to verify the configured model IDs are available without sending an inference request. Model IDs and the mode used are recorded with each saved answer.
+Run `npm run models:check` to list the models Atlas will try for each mode and confirm each is available, without sending an inference request. Model IDs and the mode used are recorded with each saved answer.
 
 ## Accounts and administration
 

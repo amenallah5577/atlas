@@ -480,7 +480,7 @@ function createLocalStore(filename) {
                     (Math.floor(now.getTime() / 60_000) + 1) * 60_000;
             const key = provider + ':' + window + ':' + end;
             if ((data.quotas[key]?.used || 0) + amount > maximum) {
-                throw new AtlasError(429, 'Atlas has reached its free usage allowance for this ' + window + '.', Math.ceil((end - now.getTime()) / 1000));
+                throw new AtlasError(429, 'Atlas has reached its usage limit for this ' + window + '. Please try again later.', Math.ceil((end - now.getTime()) / 1000));
             }
             change(() => {
                 for (const [id, quota] of Object.entries(data.quotas)) if (quota.end <= now.getTime()) delete data.quotas[id];
